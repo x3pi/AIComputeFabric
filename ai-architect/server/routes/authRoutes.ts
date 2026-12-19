@@ -290,12 +290,9 @@ export function registerAuthRoutes(app: Express): void {
     appendCookie(res, 'aa_auth_token', token, Math.floor(SESSION_TTL_MS / 1000));
     const guestCookie = readCookie(req, 'aa_guest_id');
     if (/^guest:[a-f0-9]{16}$/.test(guestCookie)) {
-      const existingCount = projectRepo.listProjects(account.email).length;
-      if (challenge.mode === 'register' || existingCount === 0) {
-        projectRepo.claimGuestProjects(guestCookie, account.email, {
-          skipEmptyDrafts: challenge.mode === 'login',
-        });
-      }
+      projectRepo.claimGuestProjects(guestCookie, account.email, {
+        skipEmptyDrafts: challenge.mode === 'login',
+      });
     }
 
     res.json({

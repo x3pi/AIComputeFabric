@@ -29,6 +29,8 @@ export interface TaskHoldRecord {
   status: 'held' | 'committed' | 'released';
   createdAt: string;
   updatedAt: string;
+  heldAt?: string;
+  resolvedAt?: string;
 }
 
 export interface LedgerTxRecord {

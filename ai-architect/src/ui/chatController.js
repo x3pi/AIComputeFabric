@@ -249,6 +249,43 @@ export function initChatController(els, showcaseController, onStartDesign) {
     const hasNewMessages = messages.length > prevCount;
     const lastMsg = messages[messages.length - 1];
 
+    // Snapshot focused inline form input state (OTP / auth / custom top-up) before re-rendering
+    let savedInlineFocus = null;
+    const activeEl = document.activeElement;
+    if (
+      activeEl &&
+      els.workspaceChatHistory.contains(activeEl) &&
+      (activeEl.tagName === 'INPUT' || activeEl.tagName === 'TEXTAREA')
+    ) {
+      const msgEl = activeEl.closest('[data-msg-id]');
+      const formEl = activeEl.closest('form');
+      const keyAttr = activeEl.hasAttribute('data-otp-digit')
+        ? `[data-otp-digit="${activeEl.getAttribute('data-otp-digit')}"]`
+        : activeEl.getAttribute('name')
+        ? `${activeEl.tagName.toLowerCase()}[name="${activeEl.getAttribute('name')}"]`
+        : null;
+      if (msgEl?.dataset?.msgId && keyAttr) {
+        const draftValues = [];
+        if (formEl) {
+          formEl.querySelectorAll('input, textarea').forEach((inp) => {
+            const k = inp.hasAttribute('data-otp-digit')
+              ? `[data-otp-digit="${inp.getAttribute('data-otp-digit')}"]`
+              : inp.getAttribute('name')
+              ? `${inp.tagName.toLowerCase()}[name="${inp.getAttribute('name')}"]`
+              : null;
+            if (k && inp.value) draftValues.push([k, inp.value]);
+          });
+        }
+        savedInlineFocus = {
+          msgId: msgEl.dataset.msgId,
+          selector: keyAttr,
+          selectionStart: activeEl.selectionStart,
+          selectionEnd: activeEl.selectionEnd,
+          draftValues,
+        };
+      }
+    }
+
     els.workspaceChatHistory.innerHTML = messages
       .map((msg) => {
         const isUser = msg.role === 'user';
@@ -644,7 +681,11 @@ export function initChatController(els, showcaseController, onStartDesign) {
                 </div>
                 <div class="chat-qr-body">
                   <div class="chat-qr-code-box">
-                    ${renderDeterministicQrSvg(order.qrPayload)}
+                    ${
+                      order.qrImageUrl && !order.demoMode
+                        ? `<img src="${escapeHtml(order.qrImageUrl)}" alt="Mã VietQR thanh toán" style="width:140px;height:140px;object-fit:contain;border-radius:8px;background:#fff;padding:4px;" />`
+                        : renderDeterministicQrSvg(order.qrPayload)
+                    }
                   </div>
                   <div class="chat-qr-meta">
                     <div class="chat-qr-row">
@@ -795,6 +836,30 @@ export function initChatController(els, showcaseController, onStartDesign) {
 
     lastRenderedMessageCount = messages.length;
 
+    if (savedInlineFocus) {
+      const msgNode = els.workspaceChatHistory.querySelector(`[data-msg-id="${savedInlineFocus.msgId}"]`);
+      if (msgNode) {
+        for (const [sel, val] of savedInlineFocus.draftValues || []) {
+          const el = msgNode.querySelector(sel);
+          if (el && el.value !== val) el.value = val;
+        }
+        const focusEl = msgNode.querySelector(savedInlineFocus.selector);
+        if (focusEl && typeof focusEl.focus === 'function') {
+          focusEl.focus({ preventScroll: true });
+          if (
+            typeof savedInlineFocus.selectionStart === 'number' &&
+            typeof focusEl.setSelectionRange === 'function'
+          ) {
+            try {
+              focusEl.setSelectionRange(savedInlineFocus.selectionStart, savedInlineFocus.selectionEnd ?? savedInlineFocus.selectionStart);
+            } catch {
+              // ignore non-selectable input types
+            }
+          }
+        }
+      }
+    }
+
     // Respect user reading older messages: ONLY auto-scroll on new messages when pinned near bottom (or user just replied)
     if (hasNewMessages && (isUserNearBottom || lastMsg?.role === 'user')) {
       window.requestAnimationFrame(() => scrollHistoryToBottom(false));
@@ -869,6 +934,19 @@ export function initChatController(els, showcaseController, onStartDesign) {
     setNotice('');
     const { validFiles, rejectedNames } = uploadService.validateFiles(fileList);
     if (validFiles.length > 0) {
+      // Independent Track 2: if user attaches a .dxf / .dwg 2D technical CAD drawing, import directly to 3D OpenBIM!
+      const cad2dFile = validFiles.find((f) => {
+        const ln = String(f.name || '').toLowerCase();
+        return ln.endsWith('.dxf') || ln.endsWith('.dwg') || ln.endsWith('.pdf');
+      });
+      if (cad2dFile) {
+        if (architectStore.getState().viewMode !== 'workspace') {
+          showcaseController.enterWorkspaceWithFLIP();
+        }
+        aiStageRunner.import2DDrawingFile(cad2dFile, { buildFullDocs: false });
+        return;
+      }
+
       architectStore.addAttachments(validFiles);
       const addedItems = architectStore.getState().attachments.slice(-validFiles.length);
       const existingRefCount = architectStore.getUploadedReferenceImages().length;
@@ -1052,6 +1130,8 @@ export function initChatController(els, showcaseController, onStartDesign) {
             message: liveValue.trim(),
             stageId: preState.currentStage,
             targetGuid: preState.studio?.selectedIfcElement?.globalId || null,
+            selectedPart: preState.studio?.selectedPart || null,
+            penAnnotation: hadPen ? preState.studio?.penAnnotation : null,
             executionMode: 'auto',
           })
           .then((res) => {
@@ -1137,7 +1217,9 @@ export function initChatController(els, showcaseController, onStartDesign) {
 
       if (result.triggerHeavyTaskPrompt) {
         aiStageRunner.requestHeavyTaskInChat(result.triggerHeavyTaskPrompt);
-      } else if (result.triggerStage4ChatEdit && !isLiveCfTextChat) {
+      } else if (result.triggerConceptLlmConsult && !isLiveCfTextChat) {
+        aiStageRunner.runConceptConsultTurn(result.customPrompt, { phase: 'auto' });
+      } else if (result.triggerStage4ChatEdit) {
         window.dispatchEvent(
           new CustomEvent('stage4:chat-edit', {
             detail: { text: result.triggerStage4ChatEdit },
@@ -1269,6 +1351,16 @@ export function initChatController(els, showcaseController, onStartDesign) {
     event.target.value = '';
   });
 
+  els.inputUpload2DDrawing?.addEventListener('change', (event) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+    if (architectStore.getState().viewMode !== 'workspace') {
+      showcaseController.enterWorkspaceWithFLIP();
+    }
+    aiStageRunner.import2DDrawingFile(file, { buildFullDocs: false });
+  });
+
   els.inputUploadMaterial?.addEventListener('change', (event) => {
     const file = event.target.files?.[0];
     if (file) {
@@ -1314,20 +1406,42 @@ export function initChatController(els, showcaseController, onStartDesign) {
     event.target.value = '';
   });
 
-  els.inputUploadDoc?.addEventListener('change', (event) => {
+  els.inputUploadDoc?.addEventListener('change', async (event) => {
     const files = Array.from(event.target.files || []);
     if (files.length > 0) {
-      const docItems = files.map((file) => ({
-        id: `doc-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-        name: file.name,
-        kind: file.type.startsWith('image/') ? 'image' : 'doc',
-        size: file.size,
-        previewUrl: file.type.startsWith('image/') ? URL.createObjectURL(file) : null,
-      }));
-      const prev = architectStore.getState().attachments;
-      architectStore.setState({ attachments: [...prev, ...docItems] });
-      architectStore.showToast(`Đã đính kèm ${files.length} tài liệu tham khảo`);
-      els.chatTextarea?.focus();
+      const dxfFile = files.find((f) => /\.dxf$/i.test(f.name || ''));
+      if (dxfFile) {
+        await aiStageRunner.importUploaded2DDrawing(dxfFile);
+      }
+      const otherFiles = files.filter((f) => f !== dxfFile);
+      if (otherFiles.length > 0) {
+        const docItems = await Promise.all(
+          otherFiles.map(async (file) => {
+            const isImg = file.type.startsWith('image/');
+            let dataUrl = null;
+            if (isImg) {
+              dataUrl = await new Promise((resolve) => {
+                const reader = new FileReader();
+                reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : null);
+                reader.onerror = () => resolve(null);
+                reader.readAsDataURL(file);
+              });
+            }
+            return {
+              id: `doc-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+              name: file.name,
+              kind: isImg ? 'image' : 'doc',
+              size: file.size,
+              previewUrl: isImg ? dataUrl || URL.createObjectURL(file) : null,
+              dataUrl,
+            };
+          })
+        );
+        const prev = architectStore.getState().attachments;
+        architectStore.setState({ attachments: [...prev, ...docItems] });
+        architectStore.showToast(`Đã đính kèm ${otherFiles.length} tài liệu tham khảo`);
+        els.chatTextarea?.focus();
+      }
     }
     event.target.value = '';
   });
@@ -1637,6 +1751,7 @@ export function initChatController(els, showcaseController, onStartDesign) {
       }
 
       const outcome = architectStore.activateAccountWithBonus(res);
+      architectStore.refreshSavedProjects?.();
       if (outcome.resumeAction) {
         aiStageRunner.resumeAfterLogin(outcome.resumeAction);
       }

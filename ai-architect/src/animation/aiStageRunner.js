@@ -62,14 +62,20 @@ class AIStageRunner {
     const state = architectStore.getState();
     const isAuthed = architectStore.isAuthenticated();
 
-    // Strict guest gate for Stages 03–10 BEFORE cancelling/mutating anything
-    if (clamped >= 3 && !isAuthed) {
+    // Strict guest gate for protected engineering Stages 03, 05, 07–10 BEFORE cancelling/mutating anything
+    // Track 1 (Stage 01, Stage 02 2D, Stage 06 Concept Interior), Track 2 (Stage 04 2D Floorplan & Upload),
+    // and any project already imported independently from 2D drawing remain smoothly accessible!
+    const hasIndependent2DProject = Boolean(
+      state.cadfabric?.active && state.workflowTrack?.entryTrack === 'drawing_2d'
+    );
+    const isIndependentGuestStage = clamped === 1 || clamped === 2 || clamped === 4 || clamped === 6 || hasIndependent2DProject;
+    if (!isIndependentGuestStage && !isAuthed) {
       architectStore.postStageLoginPrompt({ stageId: clamped, targetTab });
       return false;
     }
 
-    // Backend authoritative check for protected stages 03–10
-    if (clamped >= 3) {
+    // Backend authoritative check for protected stages (3, 5, 7..10)
+    if (!isIndependentGuestStage) {
       const authCheck = await stageAccessService.authorizeStage(clamped, {
         action: 'view',
         projectId: state.projectCode,
@@ -88,8 +94,7 @@ class AIStageRunner {
       }
     }
 
-    // Sequential Stage Gate: never leave Stage 02 while Sovereign Studio 3D build is still improving (<100%),
-    // and never jump to Stage 03+ until Stage 02 3D exterior is completed/confirmed
+    // Never interrupt an active Sovereign 3D build mid-flight, but allow independent entry to Stage 04 (2D Drawings) & Stage 06 (Interior)
     const isSovereignBuilding = Boolean(
       state.studio?.gauntletBusy || state.studio?.activeSovereignJobId || this._pendingSovereignJobId
     );
@@ -100,10 +105,29 @@ class AIStageRunner {
       );
       return false;
     }
-    if (clamped >= 3 && !state.completedStages.includes(2) && !state.cadfabric?.active) {
-      architectStore.showToast('Vui lòng hoàn thành và xác nhận GĐ 02 (Ngoại thất 3D) trước khi sang bước tiếp theo.');
+    if (
+      clamped >= 3 &&
+      clamped !== 4 &&
+      clamped !== 6 &&
+      !state.completedStages.includes(2) &&
+      !state.completedStages.includes(4) &&
+      !state.cadfabric?.active
+    ) {
+      architectStore.showToast('Hãy chốt ý tưởng/ảnh đầu vào hoặc nạp bản vẽ 2D trước khi xuất 3D & hồ sơ kỹ thuật.');
       return false;
     }
+
+    // Keep modular 3-track indicator synchronized with stage navigation
+    const nextActiveTrack =
+      clamped === 4
+        ? 'drawing_2d'
+        : clamped === 1 || (clamped === 2 && state.exterior?.phase !== '3d') || (clamped === 6 && !hasExisting3DModel(state))
+        ? 'concept'
+        : 'build_3d_docs';
+    architectStore.setWorkflowTrack({
+      activeTrack: nextActiveTrack,
+      ...(clamped === 6 ? { conceptPhase: 'interior' } : {}),
+    });
 
     this.cancel();
 
@@ -552,6 +576,224 @@ class AIStageRunner {
     });
   }
 
+  async runConceptConsultTurn(userMessage = '', { phase = 'auto', roomId = null } = {}) {
+    if (this._conceptConsultInFlight) return false;
+    this._conceptConsultInFlight = true;
+    const state = architectStore.getState();
+    const track = state.workflowTrack || {};
+    const uploadedRefs = architectStore.getUploadedReferenceImages?.() || [];
+    const curPhase = phase === 'exterior' || phase === 'interior' ? phase : track.conceptPhase || 'exterior';
+    const activeRoomId = roomId || track.conceptRoomId || 'living';
+    const activePreviewUrl =
+      curPhase === 'interior'
+        ? track.conceptPreviews?.interior?.[activeRoomId] || null
+        : track.conceptPreviews?.exterior || state.exterior?.previewImageUrl || null;
+    const baseImageDataUrl =
+      typeof activePreviewUrl === 'string' && activePreviewUrl.startsWith('data:image/')
+        ? activePreviewUrl
+        : uploadedRefs[0]?.dataUrl || null;
+
+    architectStore.setWorkflowTrack({
+      llmBusy: true,
+      activeTrack: 'concept',
+      conceptPhase: curPhase,
+      conceptRoomId: activeRoomId,
+    });
+    const pendingMsg = architectStore.addAssistantMessage(
+      curPhase === 'interior'
+        ? 'LLM Kiến trúc sư đang phân tích phong cách & vật liệu Nội thất theo yêu cầu của bạn...'
+        : 'LLM Kiến trúc sư đang phân tích ảnh ý tưởng & cập nhật chất liệu, kiểu dáng Ngoại thất...',
+      { badge: curPhase === 'interior' ? 'LLM Tư vấn Nội thất' : 'LLM Tư vấn Ngoại thất', allowRepeat: true }
+    );
+
+    try {
+      const res = await cadfabricService.consultConcept({
+        userMessage: String(userMessage || ''),
+        phase,
+        currentPhase: curPhase,
+        roomId: activeRoomId,
+        requirements: state.requirements || {},
+        exterior: state.exterior || {},
+        interior: state.interior || {},
+        referenceImages: uploadedRefs.map((im) => ({
+          name: im.name,
+          role: im.role,
+          dataUrl: im.dataUrl,
+        })),
+        baseImageDataUrl,
+        generateVisual: true,
+        chatHistory: track.consultationHistory || [],
+        projectId: state.cadfabric?.projectId || null,
+      });
+      if (res?.ok) {
+        architectStore.applyConceptConsultationResult(res, userMessage, {
+          pendingMessageId: pendingMsg?.id || null,
+        });
+        return true;
+      }
+      throw new Error(res?.error || 'Chưa nhận được phản hồi tư vấn từ LLM.');
+    } catch (err) {
+      architectStore.setWorkflowTrack({ llmBusy: false });
+      const msg = `Chưa thể kết nối LLM tư vấn lúc này (${err instanceof Error ? err.message : 'lỗi mạng'}). Bạn có thể thử gửi lại hoặc chuyển thẳng sang Bản vẽ 2D / Dựng 3D.`;
+      if (pendingMsg?.id) {
+        architectStore.updateMessage(pendingMsg.id, { text: msg, badge: 'LLM Tư vấn' });
+      } else {
+        architectStore.addAssistantMessage(msg, { badge: 'LLM Tư vấn', allowRepeat: true });
+      }
+      return false;
+    } finally {
+      this._conceptConsultInFlight = false;
+    }
+  }
+
+  async import2DDrawingFile(file, { buildFullDocs = false } = {}) {
+    if (!file) return false;
+    if (this._import2DInFlight) return false;
+    this._import2DInFlight = true;
+
+    const state = architectStore.getState();
+    const fileName = String(file.name || 'drawing_2d.dxf');
+    const lowerName = fileName.toLowerCase();
+    const isCad = lowerName.endsWith('.dxf') || lowerName.endsWith('.dwg');
+
+    architectStore.setWorkflowTrack({
+      entryTrack: 'drawing_2d',
+      activeTrack: 'drawing_2d',
+      llmBusy: true,
+    });
+    architectStore.addUserMessage(`Nạp bản vẽ kỹ thuật 2D: ${fileName}`, [
+      { id: `u2d_${Date.now()}`, name: fileName, kind: 'drawing2d', size: file.size || 0 },
+    ]);
+    const pendingMsg = architectStore.addAssistantMessage(
+      isCad
+        ? `Đang đọc bản vẽ CAD 2D (${fileName}), trích xuất tường · phòng · mặt cắt kỹ thuật A-A & dựng mô hình OpenBIM 3D...`
+        : `Đang vector hóa ảnh bản vẽ 2D (${fileName}), trích xuất công năng · mặt cắt kỹ thuật A-A & dựng mô hình OpenBIM 3D...`,
+      { badge: 'Bản vẽ 2D → 3D OpenBIM', allowRepeat: true }
+    );
+
+    const readFileAsDataUrl = (f) =>
+      new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result || ''));
+        reader.onerror = () => reject(new Error('Không thể đọc tệp bản vẽ 2D.'));
+        reader.readAsDataURL(f);
+      });
+    const readFileAsText = (f) =>
+      new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result || ''));
+        reader.onerror = () => reject(new Error('Không thể đọc tệp DXF.'));
+        reader.readAsText(f);
+      });
+
+    try {
+      const payload = {
+        fileName,
+        mimeType: file.type || (lowerName.endsWith('.dxf') ? 'application/dxf' : 'image/png'),
+        floors: Number(state.requirements?.floors || 2),
+        landWidth: Number(state.requirements?.landWidth || 5),
+        landLength: Number(state.requirements?.landLength || 16),
+        projectCode: state.projectCode,
+        projectTitle: `Dự án từ bản vẽ 2D · ${fileName}`,
+        buildFullDocs,
+      };
+      if (lowerName.endsWith('.dxf')) {
+        payload.textContent = await readFileAsText(file);
+      } else {
+        payload.dataUrl = await readFileAsDataUrl(file);
+      }
+
+      const res = await cadfabricService.import2DDrawing(payload);
+      if (!res?.ok) {
+        throw new Error(res?.error || 'Không thể chuyển đổi bản vẽ 2D sang OpenBIM 3D.');
+      }
+      architectStore.applyImported2DDrawingResult(res, fileName, {
+        pendingMessageId: pendingMsg?.id || null,
+      });
+      architectStore.showToast(`Đã nạp bản vẽ 2D "${fileName}" → dựng xong OpenBIM 3D & Mặt cắt A-A!`);
+      return true;
+    } catch (err) {
+      architectStore.setWorkflowTrack({ llmBusy: false });
+      const errText = `Không thể nạp bản vẽ 2D "${fileName}": ${err instanceof Error ? err.message : 'Vui lòng kiểm tra lại định dạng DXF/PNG/JPG.'}`;
+      if (pendingMsg?.id) {
+        architectStore.updateMessage(pendingMsg.id, { text: errText, badge: 'Bản vẽ 2D → 3D' });
+      } else {
+        architectStore.addAssistantMessage(errText, { badge: 'Bản vẽ 2D → 3D', allowRepeat: true });
+      }
+      architectStore.showToast(errText);
+      return false;
+    } finally {
+      this._import2DInFlight = false;
+    }
+  }
+
+  async runFull3DAndDocsFromCurrentTrack({ openDocsAfter = false } = {}) {
+    const state = architectStore.getState();
+    const cf = state.cadfabric || {};
+
+    // Case 1: Already have an OpenBIM project (e.g. independently imported from 2D drawing or already built)
+    if (cf.active && cf.projectId) {
+      const pendingMsg = architectStore.addAssistantMessage(
+        'Đang xuất đồng bộ mô hình 3D, Kết cấu TCVN, Hệ thống MEP, Dự toán BOQ & Bộ bản vẽ thi công A3...',
+        { badge: 'Xuất 3D & Hồ sơ đầy đủ', allowRepeat: true }
+      );
+      architectStore.setWorkflowTrack({ activeTrack: 'build_3d_docs', llmBusy: true });
+      try {
+        const res = await cadfabricService.syncAllStages(cf.projectId, {
+          rev: cf.rev || 'rev1',
+          staleStages: [3, 4, 5, 6, 7, 8, 9, 10],
+          uiPayload: {
+            projectCode: state.projectCode,
+            projectTitle: state.projectTitle,
+            requirements: state.requirements,
+            exterior: state.exterior,
+            interior: state.interior,
+            structure: state.structure,
+          },
+        });
+        if (res?.bundle) {
+          architectStore.hydrateCadFabricBackendSession(res.bundle, {
+            activateGlb: true,
+            stageId: openDocsAfter ? 10 : 2,
+            allowAutoOpen3D: !openDocsAfter,
+          });
+        }
+        architectStore.setState({
+          currentStage: openDocsAfter ? 10 : 2,
+          stageMode: 'editing',
+          rightViewTab: openDocsAfter ? 'docs' : '3d',
+          activeTopNav: 'chat',
+          completedStages: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10],
+          staleStages: [],
+        });
+        architectStore.setWorkflowTrack({ activeTrack: 'build_3d_docs', llmBusy: false });
+        const summaryMsg =
+          '✓ Đã xuất hoàn chỉnh **Mô hình 3D OpenBIM (GLB + IFC4)** cùng toàn bộ **Hồ sơ thiết kế kỹ thuật** (Kiến trúc, Kết cấu, MEP, Dự toán BOQ & Bộ bản vẽ A3 PDF/DXF/ZIP)!';
+        const btns = [
+          { id: 'open_3d_view', label: '🧊 Xem 3D & IFC4', actionType: 'track-view-3d-studio', highlight: openDocsAfter },
+          { id: 'open_stage10_docs', label: '📦 Mở Bộ hồ sơ & Tải ZIP', actionType: 'track-open-handover-docs', highlight: !openDocsAfter },
+        ];
+        if (pendingMsg?.id) {
+          architectStore.updateMessage(pendingMsg.id, { text: summaryMsg, actionButtons: btns });
+        } else {
+          architectStore.addAssistantMessage(summaryMsg, { badge: 'Xuất 3D & Hồ sơ đầy đủ', actionButtons: btns });
+        }
+        return true;
+      } catch (err) {
+        architectStore.setWorkflowTrack({ llmBusy: false });
+        const errMsg = `Lỗi đồng bộ hồ sơ thiết kế: ${err instanceof Error ? err.message : 'Vui lòng thử lại.'}`;
+        if (pendingMsg?.id) architectStore.updateMessage(pendingMsg.id, { text: errMsg });
+        architectStore.showToast(errMsg);
+        return false;
+      }
+    }
+
+    // Case 2: Starting directly from Track 1 Concept / Images -> build 3D directly (independent of mandatory 2D step!)
+    architectStore.setWorkflowTrack({ activeTrack: 'build_3d_docs' });
+    await this.requestStage2Build3D({ confirmedCost: false, bypassFeasibilityGate: true });
+    return true;
+  }
+
   async runConsultation2DTurn(userMessage = '') {
     const state = architectStore.getState();
     const uploadedRefs = architectStore.getUploadedReferenceImages?.() || [];
@@ -598,9 +840,14 @@ class AIStageRunner {
           plan2dThumbUrl: res.plan2dThumbUrl || res.plan2dAssetUrl || res.plan2dDataUrl || null,
           plan2dDataUrl: res.plan2dDataUrl || null,
           plan2dByStoreyUrls: res.plan2dByStoreyDataUrls || null,
+          section2dUrl: res.section2dAssetUrl || res.section2dDataUrl || null,
+          section2dThumbUrl: res.section2dThumbUrl || res.section2dAssetUrl || res.section2dDataUrl || null,
+          section2dDataUrl: res.section2dDataUrl || null,
           concept3dUrl: res.concept3dAssetUrl || res.concept3dDataUrl || null,
           concept3dThumbUrl: res.concept3dThumbUrl || res.concept3dAssetUrl || res.concept3dDataUrl || null,
           concept3dDataUrl: res.concept3dDataUrl || null,
+          designSanity: res.designSanity || null,
+          ergonomicValidation: res.ergonomicValidation || null,
           quickReplies: res.suggestedQuickReplies || [],
           isExistingProject: false,
         });
@@ -905,6 +1152,15 @@ class AIStageRunner {
       const result = await aiService.generateExterior3D({
         requirements: latestBeforeBuild.requirements,
         exterior: latestBeforeBuild.exterior,
+        interior: latestBeforeBuild.interior || null,
+        conceptConsultation: latestBeforeBuild.workflowTrack
+          ? {
+              entryTrack: latestBeforeBuild.workflowTrack.entryTrack || 'concept',
+              conceptPhase: latestBeforeBuild.workflowTrack.conceptPhase || 'exterior',
+              materialBoard: latestBeforeBuild.workflowTrack.materialBoard || null,
+              lastAppliedChanges: latestBeforeBuild.workflowTrack.lastAppliedChanges || [],
+            }
+          : null,
         referenceImages: architectStore.getUploadedReferenceImages(),
         selectedDesignTemplate: latestBeforeBuild.selectedDesignTemplate,
         studioPartMaterials: latestBeforeBuild.studio?.partMaterials || null,
@@ -922,6 +1178,11 @@ class AIStageRunner {
         feasibilityReport: latestBeforeBuild.feasibilityGate?.report || null,
         approvedSpatialContract: latestBeforeBuild.feasibilityGate?.spatialContract || null,
         plan2dDataUrl: latestBeforeBuild.feasibilityGate?.plan2dDataUrl || null,
+        section2dDataUrl:
+          latestBeforeBuild.workflowTrack?.section2dDataUrl ||
+          latestBeforeBuild.feasibilityGate?.section2dDataUrl ||
+          null,
+        concept3dDataUrl: latestBeforeBuild.feasibilityGate?.concept3dDataUrl || null,
         onProgress: (ev) => {
           if (abortController.signal.aborted) return;
           const pct = Math.max(8, Math.min(98, Number(ev?.percent) || 20));
@@ -1171,22 +1432,23 @@ class AIStageRunner {
 
     try {
       const curHeavy = architectStore.getState();
-      const jobRes = await aiService
-        .dispatchGenerationJob({
-          id: taskId,
-          prompt,
-          stageId,
-          projectCode: curHeavy.projectCode,
-          projectTitle: curHeavy.projectTitle,
-          houseTypeId: curHeavy.requirements?.houseTypeId,
-          requirements: curHeavy.requirements,
-          cadfabricProjectId: curHeavy.cadfabric?.projectId || null,
-          rev: curHeavy.cadfabric?.rev || 'rev1',
-          selectedTemplateId: curHeavy.selectedDesignTemplate?.templateId || null,
-          preferences: curHeavy.preferences,
-          attachments: [],
-        })
-        .catch(() => null);
+      const jobRes = await aiService.dispatchGenerationJob({
+        id: taskId,
+        prompt,
+        stageId,
+        projectCode: curHeavy.projectCode,
+        projectTitle: curHeavy.projectTitle,
+        houseTypeId: curHeavy.requirements?.houseTypeId,
+        requirements: curHeavy.requirements,
+        cadfabricProjectId: curHeavy.cadfabric?.projectId || null,
+        rev: curHeavy.cadfabric?.rev || 'rev1',
+        selectedTemplateId: curHeavy.selectedDesignTemplate?.templateId || null,
+        preferences: curHeavy.preferences,
+        attachments: [],
+      });
+      if (!jobRes || jobRes.ok === false) {
+        throw new Error(jobRes?.error || 'Tác vụ chuyên sâu thất bại trên máy chủ.');
+      }
       if (jobRes?.bundle) {
         architectStore.hydrateCadFabricBackendSession(jobRes.bundle, { activateGlb: false, stageId });
       }

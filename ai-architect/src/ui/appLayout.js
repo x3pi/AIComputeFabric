@@ -41,6 +41,9 @@ export function mountHomepageLayout(rootEl) {
           <button type="button" class="ws-nav-pill" data-ws-nav="projects">
             ${ICONS.folder} <span>Dự án của tôi</span>
           </button>
+          <button type="button" class="ws-nav-pill" data-ws-nav="versions">
+            ${ICONS.history} <span>Phiên bản</span>
+          </button>
           <button type="button" class="ws-nav-pill" data-ws-nav="account">
             ${ICONS.user} <span>Tài khoản</span>
           </button>
@@ -49,7 +52,7 @@ export function mountHomepageLayout(rootEl) {
         <div class="header-actions">
           <button type="button" id="btn-enter-workspace" class="header-btn header-btn-home-only">
             ${ICONS.layers}
-            <span>Quy trình 10 bước</span>
+            <span>Mở Studio thiết kế</span>
           </button>
           <div class="ws-credit-pill" id="ws-credit-pill" title="Tín dụng thiết kế AI">
             ${ICONS.coins}
@@ -204,6 +207,9 @@ export function mountHomepageLayout(rootEl) {
             </div>
           </div>
 
+          <!-- Modular 3-Track Flow Rail (Each track can run independently or sequentially) -->
+          <div class="ws-flow-tracks" id="ws-flow-tracks" aria-label="Luồng thiết kế 3 chặng độc lập"></div>
+
           <!-- Cross-stage sync warning banner -->
           <div class="ws-sync-banner" id="ws-sync-banner" hidden></div>
 
@@ -309,13 +315,16 @@ export function mountHomepageLayout(rootEl) {
                 class="chat-textarea"
                 rows="1"
                 enterkeyhint="send"
-                placeholder="Mô tả ngôi nhà bạn muốn thiết kế..."
-                aria-label="Mô tả ngôi nhà bạn muốn thiết kế"
+                placeholder="Mô tả ý tưởng, đổi chất liệu/kiểu dáng hoặc thả ảnh / bản vẽ 2D (DXF)..."
+                aria-label="Mô tả ngôi nhà hoặc nhập lệnh LLM thiết kế"
               ></textarea>
 
               <div class="chat-right-actions">
                 <input type="file" id="input-upload-image" accept="image/*" multiple hidden />
+                <input type="file" id="input-upload-video" accept="video/*,image/*" multiple hidden />
+                <input type="file" id="input-upload-material" accept="image/*" hidden />
                 <input type="file" id="input-upload-doc" accept=".pdf,.dxf,.dwg,.ifc,.txt,.doc,.docx,image/*" multiple hidden />
+                <input type="file" id="input-upload-2d-drawing" accept=".dxf,.dwg,.pdf,image/*" hidden />
 
                 <button type="button" id="btn-upload-image" class="chat-tool-btn" data-tool="image" aria-label="Tải hình ảnh" title="Tải hình ảnh">
                   ${ICONS.uploadImage}
@@ -339,7 +348,7 @@ export function mountHomepageLayout(rootEl) {
               type="button"
               class="chat-credit-badge"
               id="chat-credit-badge"
-              title="Số dư tín dụng thiết kế AI (1 tín dụng = 1.000đ)"
+              title="Số dư tín dụng thiết kế AI (1 tín dụng = 500đ)"
             >
               ${ICONS.coins}
               <span id="chat-credit-badge-text">0 credit</span>
@@ -397,6 +406,7 @@ export function mountHomepageLayout(rootEl) {
     workspaceRightShell: rootEl.querySelector('#workspace-right-shell'),
     wsStageBadge: rootEl.querySelector('#ws-stage-badge'),
     wsViewTabs: rootEl.querySelector('#ws-view-tabs'),
+    wsFlowTracks: rootEl.querySelector('#ws-flow-tracks'),
     wsSyncBanner: rootEl.querySelector('#ws-sync-banner'),
     wsStageContent: rootEl.querySelector('#ws-stage-content'),
     stageProgressBar: rootEl.querySelector('#stage-progress-bar'),
@@ -470,6 +480,7 @@ export function mountHomepageLayout(rootEl) {
     inputUploadVideo: rootEl.querySelector('#input-upload-video'),
     inputUploadMaterial: rootEl.querySelector('#input-upload-material'),
     inputUploadDoc: rootEl.querySelector('#input-upload-doc'),
+    inputUpload2DDrawing: rootEl.querySelector('#input-upload-2d-drawing'),
     btnUploadImage: rootEl.querySelector('#btn-upload-image'),
     btnUploadVideo: rootEl.querySelector('#btn-upload-video'),
     btnUploadMaterial: rootEl.querySelector('#btn-upload-material'),

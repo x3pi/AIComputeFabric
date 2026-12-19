@@ -9,7 +9,7 @@ import {
   renderHistoryTimelineList,
 } from '../src/ui/historyTimelinePanel.js';
 import { renderGameToolRails } from '../src/studio/studioToolbar.js';
-import { renderStage07, renderStage10 } from '../src/ui/stages/renderStage06To10.js';
+import { renderStage07, renderStage08, renderStage10 } from '../src/ui/stages/renderStage06To10.js';
 
 test('historyTimelinePanel identifies AI vs user transactions and resolves 1-click rollback target', () => {
   const txs = [
@@ -210,4 +210,132 @@ test('renderStage10 renders Sovereign Dossier Console with 4 discipline cards, d
   assert.ok(html.includes('Cổng chờ Kỹ sư (Null != 0): <strong>1</strong>'));
   assert.ok(html.includes('data-s10-sheet-refine-btn'));
   assert.ok(html.includes('P-06-02'));
+});
+
+test('renderStage07 and renderStage08 expose concealed 3D display modes (xray, cutaway, realistic) and MEP installation zone filters', () => {
+  const state = {
+    projectCode: 'AA-CONCEALED-01',
+    projectTitle: 'Nhà phố Đi Ngầm 3D',
+    requirements: { floors: 3, landWidth: 5.0, landLength: 18.0 },
+    studio: { viewerMode: 'studio3d', sectionCutRatio: 0.18 },
+    structure: {
+      visibleLayers: { mong: true, cot: true, dam: true, san: true, mai: true },
+      concealedViewMode: 'cutaway',
+      selectedComponent: 'cot',
+      foundationType: 'bang',
+      concreteGrade: 'M250',
+      steelGrade: 'CB400-V',
+      safetyAlert: null,
+    },
+    mep: {
+      visibleSystems: { electric: true, lighting: true, waterSupply: true, waterDrain: true, hvac: true, other: true },
+      concealedViewMode: 'xray',
+      zoneFilter: 'inWallFloor',
+      selectedDeviceId: 'mep-e1',
+      clashChecked: true,
+      clashesResolved: true,
+    },
+    cadfabric: { active: false },
+  };
+  const budget = { midM: 2100, items: [{ min: 420, max: 490 }] };
+
+  const html07 = renderStage07(state, budget);
+  assert.ok(html07.includes('data-s7-view-mode="xray"'));
+  assert.ok(html07.includes('data-s7-view-mode="cutaway"'));
+  assert.ok(html07.includes('data-s7-view-mode="realistic"'));
+  assert.ok(html07.includes('data-coord-cut-ratio'));
+
+  const html08 = renderStage08(state);
+  assert.ok(html08.includes('data-s8-view-mode="xray"'));
+  assert.ok(html08.includes('data-s8-view-mode="cutaway"'));
+  assert.ok(html08.includes('data-s8-view-mode="realistic"'));
+  for (const zf of ['all', 'underground', 'inWallFloor', 'ceilingShaft', 'exposed']) {
+    assert.ok(html08.includes(`data-s8-zone-filter="${zf}"`));
+  }
+});
+
+test('P0-P3 UX fixes: Stage 03 foundation IDs, Stage 05/10 parametric/sanity controls, abort button, and BFF/WS invariants', async () => {
+  const { computeStage3EngineeringBreakdown } = await import('../src/studio/stage3BudgetHud.js');
+  const { renderStage05 } = await import('../src/ui/stages/renderStage01To05.js');
+  const { renderDesigningOverlay } = await import('../src/ui/stages/renderDesigningOverlay.js');
+  const { cadfabricService } = await import('../src/cadfabric/cadfabricService.js');
+
+  for (const fnName of ['subscribeJobStream', 'streamOrPollJob', 'fastRender', 'importDxf', 'auditDesignSanity']) {
+    assert.equal(typeof cadfabricService[fnName], 'function', `cadfabricService.${fnName} should be a function`);
+  }
+
+  const baseState = {
+    requirements: { landWidth: 5, landLength: 16, floors: 3 },
+    exterior: { roofType: 'Mái bằng hiện đại', facadeMaterial: 'Đá' },
+    bim: {
+      activeGroupId: 'geometry',
+      params: { floorHeight: 3.3 },
+      visibleFloors: { 1: true, 2: true, 3: true },
+    },
+  };
+  const cocHud = computeStage3EngineeringBreakdown({ ...baseState, structure: { foundationType: 'coc' } }, { midM: 1800 });
+  const bangHud = computeStage3EngineeringBreakdown({ ...baseState, structure: { foundationType: 'bang' } }, { midM: 1800 });
+  const donHud = computeStage3EngineeringBreakdown({ ...baseState, structure: { foundationType: 'don' } }, { midM: 1800 });
+  const findFound = (res) => (res?.items || []).find((c) => c.id === 'foundation');
+  assert.ok(findFound(cocHud).specNote.includes('Móng cọc'));
+  assert.ok(findFound(bangHud).specNote.includes('Móng băng'));
+  assert.ok(findFound(donHud).specNote.includes('Móng đơn'));
+  assert.ok(findFound(cocHud).qty > findFound(bangHud).qty && findFound(bangHud).qty > findFound(donHud).qty);
+
+  const html05 = renderStage05({
+    ...baseState,
+    cadfabric: { active: true, projectId: 'demo-proj', rev: 'rev1', bundle: {} },
+    studio: { viewerMode: 'studio3d' },
+  });
+  assert.ok(html05.includes('data-s5-fast-render'));
+  assert.ok(html05.includes('data-s5-vn-kit="louver"'));
+  assert.ok(html05.includes('data-s5-vn-kit="roof"'));
+  assert.ok(html05.includes('data-s5-vn-kit="gate"'));
+  assert.ok(html05.includes('data-s5-vn-kit="kitchen"'));
+  assert.ok(html05.includes('data-s5-sanity-audit'));
+
+  const waitHtml = renderDesigningOverlay({
+    currentStage: 2,
+    designProgress: 25,
+    requirements: { landWidth: 5, landLength: 16, floors: 3, bedrooms: 3, style: 'Hiện đại' },
+    studio: { awaitingAiSynthesis: true, aiSynthesisPercent: 25, aiSynthesisMessage: 'Đang dựng...' },
+  });
+  assert.ok(waitHtml.includes('data-abort-3d-build'));
+
+  const { readFileSync } = await import('node:fs');
+  const wsSrc = readFileSync(new URL('../src/ui/workspaceController.js', import.meta.url), 'utf8');
+  assert.ok(!wsSrc.includes('cadfabricService.streamOrPollJob('), 'workspaceController should use subscribeJobStream');
+  assert.ok(!wsSrc.includes('els.wsStageScroll?.addEventListener'), 'BBS submit listener must target wsStageContent');
+  assert.ok(wsSrc.includes('els.wsStageContent?.addEventListener(\'submit\''));
+  assert.ok(wsSrc.includes('chatActionBtn.dataset.value'), 'consult-2d-quick-reply must reference chatActionBtn');
+});
+
+test('silent conflict auto-resolution: feasibility prompts suppressed, Stage 08 auto-resolves, BFF auto-chains clash/handover/sanity fixes', async () => {
+  const { readFileSync } = await import('node:fs');
+  const storeSrc = readFileSync(new URL('../src/state/store.js', import.meta.url), 'utf8');
+  const routesSrc = readFileSync(new URL('../server/routes/cadfabricV2Routes.ts', import.meta.url), 'utf8');
+  const wsSrc = readFileSync(new URL('../src/ui/workspaceController.js', import.meta.url), 'utf8');
+
+  assert.ok(!storeSrc.includes("actionKey: 'pre-design-feasibility-gate'"), 'must not show pre-design conflict prompt');
+  assert.ok(routesSrc.includes('if (autoResolve && beforeClashCount > 0)'), 'BFF clash-check must auto-resolve');
+  assert.ok(routesSrc.includes('if (autoFix && hasAiBlockers)'), 'BFF handover/audit must auto-fix AI blockers');
+  assert.ok(routesSrc.includes("req.body?.autoRepair !== false"), 'BFF sanity/audit must default autoRepair=true');
+  assert.ok(wsSrc.includes('autoResolvedMepKeys'), 'Stage 08 must auto-resolve clashes in background');
+  assert.ok(wsSrc.includes('autoFixedHandoverKeys'), 'Stage 10 must auto-fix AI handover drift in background');
+
+  const html08Unresolved = renderStage08({
+    projectCode: 'AA-MEP-AUTO',
+    projectTitle: 'Auto Clash Fix',
+    requirements: { floors: 2, landWidth: 5, landLength: 16 },
+    mep: {
+      visibleSystems: { electric: true, lighting: true, waterSupply: true, waterDrain: true, hvac: true, other: true },
+      concealedViewMode: 'xray',
+      zoneFilter: 'all',
+      clashChecked: false,
+      clashesResolved: false,
+    },
+    cadfabric: { active: true, projectId: 'demo', bundle: { mepClashes: [{ id: 'C1', title: 'Beam hit' }] } },
+  });
+  assert.ok(!html08Unresolved.includes('data-s8-resolve-clash'), 'must not require manual resolve button');
+  assert.ok(!html08Unresolved.includes('Beam hit'), 'must not expose raw clash error list to user');
 });

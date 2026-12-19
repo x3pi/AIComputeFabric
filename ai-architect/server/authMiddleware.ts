@@ -111,7 +111,25 @@ export function ensureCadFabricProjectOwnerRecord(
     ? reqCode
     : projectRepo.generateUniqueProjectCode();
   const existingByCode = projectRepo.getProject(code, ownerKey);
-  if (existingByCode) return;
+  if (existingByCode) {
+    if (existingByCode.meta.cadfabricProjectId !== cadfabricProjectId) {
+      try {
+        projectRepo.upsertSnapshot(code, ownerKey, {
+          meta: {
+            cadfabricProjectId,
+            activeRev: rev || existingByCode.meta.activeRev || 'rev1',
+          },
+          snapshot: {
+            ...(existingByCode.snapshot || {}),
+            cadfabricRef: { active: true, projectId: cadfabricProjectId, rev: rev || 'rev1' },
+          },
+        });
+      } catch {
+        // non-fatal
+      }
+    }
+    return;
+  }
   try {
     projectRepo.createProject(ownerKey, {
       projectCode: code,
@@ -174,11 +192,13 @@ export function evaluateStageAccess(
 
 export function requireAuth(req: AuthedRequest, res: Response, next: NextFunction): void {
   const header = String(req.headers.authorization || '');
-  if (!header.startsWith('Bearer ')) {
+  const bearerToken = header.startsWith('Bearer ') ? header.slice(7).trim() : '';
+  const cookieToken = !bearerToken ? readCookie(req, 'aa_auth_token') : '';
+  const token = bearerToken || cookieToken;
+  if (!token) {
     res.status(401).json({ ok: false, code: 'UNAUTHORIZED', error: 'Vui lòng đăng nhập để tiếp tục.' });
     return;
   }
-  const token = header.slice(7).trim();
   const sess = sessions.get(token);
   if (!sess || sess.expiresAt < Date.now()) {
     sessions.delete(token);
@@ -247,11 +267,20 @@ export async function dispatchLiveOtp(target: { email: string; phone: string; co
   }
 }
 
-const autoSovereignMetaByParent = new Map<string, { ownerKey: string; payload: any }>();
+const autoSovereignMetaByParent = new Map<string, { ownerKey: string; payload: any; createdAt: number }>();
 const autoSovereignJobByParent = new Map<string, any>();
 
 export function registerAutoSovereignJobMeta(jobId: string, ownerKey: string, payload: any): void {
-  autoSovereignMetaByParent.set(jobId, { ownerKey, payload });
+  autoSovereignMetaByParent.set(jobId, { ownerKey, payload, createdAt: Date.now() });
+  if (autoSovereignMetaByParent.size > 200) {
+    const cutoff = Date.now() - 4 * 60 * 60 * 1000;
+    for (const [k, v] of autoSovereignMetaByParent.entries()) {
+      if (v.createdAt < cutoff) {
+        autoSovereignMetaByParent.delete(k);
+        autoSovereignJobByParent.delete(k);
+      }
+    }
+  }
 }
 
 export function ensureAutoSovereignForBuildJob(job: any) {
@@ -288,6 +317,7 @@ export function ensureAutoSovereignForBuildJob(job: any) {
       projectId: pid,
       rev,
       step: 'gauntlet_run_full_pipeline',
+      ownerKey: meta.ownerKey,
       timeoutMs: 5400000,
     }
   );

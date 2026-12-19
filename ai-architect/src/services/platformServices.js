@@ -328,6 +328,8 @@ export const aiService = {
   async generateExterior3D({
     requirements = {},
     exterior = {},
+    interior = null,
+    conceptConsultation = null,
     referenceImages = [],
     selectedDesignTemplate = null,
     studioPartMaterials = null,
@@ -339,6 +341,8 @@ export const aiService = {
     feasibilityReport = null,
     approvedSpatialContract = null,
     plan2dDataUrl = null,
+    section2dDataUrl = null,
+    concept3dDataUrl = null,
     onProgress,
     signal,
   } = {}) {
@@ -361,6 +365,10 @@ export const aiService = {
       feasibilityReport: feasibilityReport || null,
       approvedSpatialContract: approvedSpatialContract || null,
       plan2dDataUrl: plan2dDataUrl || null,
+      section2dDataUrl: section2dDataUrl || null,
+      concept3dDataUrl: concept3dDataUrl || null,
+      interior: interior || null,
+      conceptConsultation: conceptConsultation || null,
       specs: {
         landWidth: requirements.landWidth,
         landLength: requirements.landLength,
@@ -378,7 +386,13 @@ export const aiService = {
         customPrompt: exterior.customPrompt || '',
         roofType: exterior.roofType || '',
         roofKind: exterior.roofKind || selectedDesignTemplate?.roofKind || '',
+        roofColorHex: exterior.roofColorHex || '',
         facadeMaterial: exterior.facadeMaterial || '',
+        facadeMaterialLabel: exterior.facadeMaterialLabel || '',
+        facadeAccentHex: exterior.facadeAccentHex || '',
+        paintColorHex: exterior.paintColorHex || '',
+        paintColorLabel: exterior.paintColorLabel || '',
+        doorMaterial: exterior.doorMaterial || '',
         railingType: exterior.railingType || 'glass',
         gateStyle: exterior.gateStyle || 'modern-slat',
         balconyStyle: exterior.balconyStyle || 'cantilever',
@@ -390,6 +404,7 @@ export const aiService = {
         windowStyle: exterior.windowStyle || 'modern-alu',
         windowSize: exterior.windowSize || 'medium',
         windowPosition: exterior.windowPosition || 'center',
+        customNotes: Array.isArray(exterior.customNotes) ? exterior.customNotes : [],
         trees: Array.isArray(exterior.trees) ? exterior.trees : [],
       },
       selectedDesignTemplate: selectedDesignTemplate
@@ -644,7 +659,8 @@ export const aiService = {
   },
 };
 
-const ACCEPTED_MIME_PREFIXES = ['image/', 'video/', 'application/pdf'];
+const ACCEPTED_MIME_PREFIXES = ['image/', 'video/', 'application/pdf', 'application/dxf', 'image/vnd.dxf', 'text/plain'];
+const ACCEPTED_FILE_EXTS = ['.dxf', '.dwg', '.ifc', '.pdf', '.png', '.jpg', '.jpeg', '.webp'];
 
 export const uploadService = {
   validateFiles(fileList, maxSizeMb = 50) {
@@ -653,8 +669,10 @@ export const uploadService = {
     const rejectedNames = [];
 
     Array.from(fileList || []).forEach((file) => {
-      const okType = ACCEPTED_MIME_PREFIXES.some((prefix) => file.type.startsWith(prefix));
-      if (okType && file.size <= maxBytes) {
+      const lowerName = String(file.name || '').toLowerCase();
+      const okMime = Boolean(file.type) && ACCEPTED_MIME_PREFIXES.some((prefix) => file.type.startsWith(prefix));
+      const okExt = ACCEPTED_FILE_EXTS.some((ext) => lowerName.endsWith(ext));
+      if ((okMime || okExt) && file.size <= maxBytes) {
         validFiles.push(file);
       } else {
         rejectedNames.push(file.name);
@@ -1422,6 +1440,12 @@ export const stageAccessService = {
       const data = await parseJsonSafe(res);
       if (res.status === 401) {
         inMemoryAuthToken = null;
+        inMemoryPresenterUser = null;
+        try {
+          window.localStorage.removeItem(LIVE_AUTH_STORAGE_KEY);
+        } catch {
+          // ignore storage errors
+        }
       }
       return {
         ok: res.ok && Boolean(data.ok),

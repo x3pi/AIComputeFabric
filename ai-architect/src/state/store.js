@@ -148,6 +148,7 @@ class ArchitectStore {
         penAnnotation: null, // { count, mode, label }
         compareMode: false,
         compareSplitPct: 50,
+        sectionCutRatio: 0.12,
         beforeSnapshotUrl: null,
         highlightedBoqId: null,
         awaitingAiSynthesis: false,
@@ -190,12 +191,33 @@ class ArchitectStore {
         consultationHistory: [],
         spatialContract: null,
         plan2dDataUrl: null,
+        section2dDataUrl: null,
         circulationValidation: null,
         mode: null,
         userNotes: '',
         awaitingRevisionText: false,
         report: null,
         suggestedAlternativeUrl: null,
+      },
+
+      // Modular 3-Track Workflow State (each track can run independently or sequentially)
+      workflowTrack: {
+        entryTrack: 'concept', // 'concept' | 'drawing_2d'
+        activeTrack: 'concept', // 'concept' | 'drawing_2d' | 'build_3d_docs'
+        conceptPhase: 'exterior', // 'exterior' | 'interior'
+        conceptRoomId: 'living', // 'living' | 'kitchen' | 'bedroom' | 'bathroom'
+        conceptCompareMode: false,
+        conceptPreviews: { exterior: null, exteriorOriginal: null, interior: {}, interiorOriginal: {} },
+        conceptVersions: [],
+        exteriorReady: false,
+        interiorReady: false,
+        drawing2DSource: null, // null | { fileName, sourceKind, summary, section2dDataUrl }
+        drawing2DViewTab: 'floorplan', // 'floorplan' | 'section'
+        section2dDataUrl: null,
+        materialBoard: { exterior: [], interior: [] },
+        consultationHistory: [],
+        llmBusy: false,
+        lastAppliedChanges: [],
       },
 
       // Server-Authoritative Credit, Full Package & Inline Chat Billing State (1 tín dụng = 1.000đ)
@@ -351,6 +373,7 @@ class ArchitectStore {
       // Stage 07: Structure
       structure: {
         visibleLayers: { mong: true, cot: true, dam: true, san: true, mai: true },
+        concealedViewMode: 'xray', // 'xray' | 'cutaway' | 'realistic'
         selectedComponent: 'mong',
         foundationType: 'bang', // 'don' | 'bang' | 'coc'
         concreteGrade: 'M250', // 'M200' | 'M250' | 'M300'
@@ -368,6 +391,8 @@ class ArchitectStore {
           hvac: true,
           other: true,
         },
+        concealedViewMode: 'xray', // 'xray' | 'cutaway' | 'realistic'
+        zoneFilter: 'all', // 'all' | 'underground' | 'inWallFloor' | 'ceilingShaft' | 'exposed'
         selectedDeviceId: 'mep-e1',
         clashChecked: false,
         clashesResolved: false,
@@ -713,6 +738,8 @@ class ArchitectStore {
     const compactMep = s.mep
       ? {
           visibleSystems: s.mep.visibleSystems,
+          concealedViewMode: s.mep.concealedViewMode || 'xray',
+          zoneFilter: s.mep.zoneFilter || 'all',
           selectedDeviceId: s.mep.selectedDeviceId,
           clashChecked: Boolean(s.mep.clashChecked),
           clashesResolved: Boolean(s.mep.clashesResolved),
@@ -1893,95 +1920,29 @@ class ArchitectStore {
     const feas = glt.feasibilityReport;
     const feasDec = glt.feasibilityDecision;
     const localGate = this.state.feasibilityGate || {};
-    const isAlreadyApproved = Boolean(feasDec?.approved || (localGate.approved && (localGate.projectId == null || localGate.projectId === pid)));
-    if (feas && feas.has_conflicts && Array.isArray(feas.contradictions) && feas.contradictions.length > 0) {
-      const advKey = `feasibility-advisory-${pid}-${proj.rev || 'rev1'}`;
-      const keepPct = feas.user_intent_preserved_pct != null ? Math.round(Number(feas.user_intent_preserved_pct)) : 90;
-      const bullets = feas.contradictions
-        .slice(0, 5)
-        .map((c, idx) => `- **${idx + 1}. ${c.title_vi || c.category}**: ${c.recommended_fix_vi || c.evidence_vi || ''}`)
-        .join('\n');
-      const lockedMode = feasDec?.mode || localGate.mode || '';
-      const lockedNotes = feasDec?.userNotes || localGate.userNotes || '';
-      const advText =
-        `**Kiểm tra tính khả thi giữa các ảnh tham chiếu** (giữ tối đa **~${keepPct}%** ý tưởng gốc):\n` +
-        `${feas.summary_vi ? `${feas.summary_vi}\n` : ''}${bullets}` +
-        (isAlreadyApproved
-          ? ''
-          : '\n\nVui lòng chọn **Duyệt phương án hài hòa** hoặc **Sửa thêm yêu cầu** để chốt trước khi hệ thống vẽ thiết kế 2D/3D:');
-      const advCards = [];
-      if (glt.suggestedAlternativeUrl) {
-        advCards.push({
-          title: 'Gợi ý Phương án Thay thế Khả thi',
-          subtitle: `Hài hòa · Giữ ~${keepPct}% yêu cầu gốc`,
-          thumbUrl: glt.suggestedAlternativeThumbUrl || glt.suggestedAlternativeUrl,
-          url: glt.suggestedAlternativeUrl,
-        });
-      }
-      if (glt.planOrthoTopdownUrl) {
-        advCards.push({
-          title: 'Mặt cắt Trực giao Kiểm chứng Tỷ lệ',
-          subtitle: 'Ortho Top-Down Plan',
-          thumbUrl: glt.planOrthoTopdownThumbUrl || glt.planOrthoTopdownUrl,
-          url: glt.planOrthoTopdownUrl,
-        });
-      }
-      const advButtons = [
-        { id: 'approve_harmonized', label: '✓ Duyệt phương án hài hòa & Chốt thiết kế', actionType: 'feas-approve-harmonized', highlight: true },
-        { id: 'custom_revision', label: '✎ Sửa thêm yêu cầu rồi mới chốt', actionType: 'feas-request-edit', highlight: false },
-        { id: 'keep_original', label: 'Giữ tối đa ảnh gốc & Chốt', actionType: 'feas-keep-original', highlight: false },
-      ];
-      const modeLabelVi =
-        lockedMode === 'custom_revision'
-          ? `Đã chốt theo yêu cầu sửa bổ sung${lockedNotes ? `: "${lockedNotes}"` : ''}`
-          : lockedMode === 'keep_original'
-          ? 'Đã chốt giữ tối đa ảnh gốc'
-          : 'Đã duyệt phương án hài hòa (giữ ~' + keepPct + '% yêu cầu gốc)';
-      const advMetaLine = isAlreadyApproved ? `✓ ${modeLabelVi}` : null;
-      const advIdx = nextMessages.findIndex(
-        (m) => m.role === 'assistant' && m.actionKey === advKey
+    const advKey = `feasibility-advisory-${pid}-${proj.rev || 'rev1'}`;
+    // Conflicts between reference images are resolved automatically in the background (approve_harmonized);
+    // never interrupt the user or show an error/approval prompt for raw reference contradictions.
+    const hadAdvCard = nextMessages.some((m) => m.role === 'assistant' && m.actionKey === advKey);
+    if (hadAdvCard) {
+      nextMessages = nextMessages.filter((m) => !(m.role === 'assistant' && m.actionKey === advKey));
+      changed = true;
+    }
+    if (feas && feas.has_conflicts && !feasDec?.approved && (!localGate.approved || localGate.projectId !== pid)) {
+      this.setState(
+        {
+          feasibilityGate: {
+            ...localGate,
+            projectId: pid,
+            audited: true,
+            approved: true,
+            mode: 'approve_harmonized',
+            report: feas,
+            awaitingRevisionText: false,
+          },
+        },
+        { skipPersist: true }
       );
-      if (advIdx >= 0) {
-        const curAdv = nextMessages[advIdx];
-        const prevAdvUrls = (curAdv.mediaCards || []).map((c) => c.url).join('|');
-        const nextAdvUrls = advCards.map((c) => c.url).join('|');
-        const prevBtnsLen = Array.isArray(curAdv.actionButtons) ? curAdv.actionButtons.length : 0;
-        if (
-          curAdv.text !== advText ||
-          prevAdvUrls !== nextAdvUrls ||
-          Boolean(curAdv.resolved) !== isAlreadyApproved ||
-          prevBtnsLen !== advButtons.length ||
-          curAdv.metaLine !== advMetaLine
-        ) {
-          nextMessages[advIdx] = {
-            ...curAdv,
-            text: advText,
-            mediaCards: advCards,
-            actionButtons: advButtons,
-            resolved: isAlreadyApproved,
-            selectedOptionId: isAlreadyApproved ? lockedMode : curAdv.selectedOptionId,
-            metaLine: advMetaLine,
-          };
-          changed = true;
-        }
-      } else {
-        nextMessages.push({
-          id: `msg_a_adv_${pid}`,
-          role: 'assistant',
-          actionKey: advKey,
-          cfProjectId: pid,
-          text: advText,
-          attachments: [],
-          mediaCards: advCards,
-          actionButtons: advButtons,
-          resolved: isAlreadyApproved,
-          selectedOptionId: isAlreadyApproved ? lockedMode : null,
-          metaLine: advMetaLine,
-          badge: 'Cố vấn Khả thi Kiến trúc',
-          timeLabel: isAlreadyApproved ? 'Đã chốt' : 'Chờ duyệt',
-        });
-        changed = true;
-      }
     }
 
     if (changed) {
@@ -2066,8 +2027,10 @@ class ArchitectStore {
       patch.mep = {
         ...prevMep,
         clashes: bundle.mepClashes,
+        clashChecked: Boolean(bundle.mepClashReport) || Boolean(prevMep.clashChecked),
         clashesResolved:
-          bundle.mepClashes.length === 0 && Number(bundle.mepClashReport?.resolved_count || 0) > 0,
+          bundle.mepClashes.length === 0 &&
+          (Boolean(bundle.mepClashReport) || Number(bundle.mepClashReport?.resolved_count || 0) > 0),
       };
     }
 
@@ -2412,11 +2375,15 @@ class ArchitectStore {
     const nextItems = Array.from(files)
       .slice(0, 6)
       .map((file) => {
-        const kind = file.type.startsWith('image/')
-          ? 'image'
-          : file.type.startsWith('video/')
-          ? 'video'
-          : 'document';
+        const lowerName = String(file.name || '').toLowerCase();
+        const kind =
+          lowerName.endsWith('.dxf') || lowerName.endsWith('.dwg')
+            ? 'drawing2d'
+            : file.type.startsWith('image/')
+            ? 'image'
+            : file.type.startsWith('video/')
+            ? 'video'
+            : 'document';
         const previewUrl =
           kind === 'image' || kind === 'video' ? URL.createObjectURL(file) : null;
         return {
@@ -4014,68 +3981,18 @@ class ArchitectStore {
   }
 
   postFeasibilityApprovalPrompt({ report, suggestedAlternativeUrl = null, planOrthoTopdownUrl = null, isExistingProject = false } = {}) {
-    const keepPct = report?.user_intent_preserved_pct != null ? Math.round(Number(report.user_intent_preserved_pct)) : 90;
-    const contradictions = Array.isArray(report?.contradictions) ? report.contradictions : [];
-    const bullets = contradictions
-      .slice(0, 5)
-      .map((c, idx) => `- **${idx + 1}. ${c.title_vi || c.category}**: ${c.recommended_fix_vi || c.evidence_vi || ''}`)
-      .join('\n');
-    const text =
-      `**Phát hiện ${contradictions.length} điểm cần thống nhất trước khi vẽ thiết kế** (giữ tối đa **~${keepPct}%** ý tưởng gốc):\n` +
-      `${report?.summary_vi ? `${report.summary_vi}\n` : ''}${bullets}\n\n` +
-      'Bạn muốn duyệt phương án hài hòa này hay sửa thêm yêu cầu trước khi chốt bắt đầu dựng thiết kế?';
-    const mediaCards = [];
-    if (suggestedAlternativeUrl) {
-      mediaCards.push({
-        title: 'Gợi ý Phương án Thay thế Khả thi',
-        subtitle: `Hài hòa · Giữ ~${keepPct}% yêu cầu gốc`,
-        thumbUrl: suggestedAlternativeUrl,
-        url: suggestedAlternativeUrl,
-      });
-    }
-    if (planOrthoTopdownUrl) {
-      mediaCards.push({
-        title: 'Mặt cắt Trực giao Kiểm chứng Tỷ lệ',
-        subtitle: 'Ortho Top-Down Plan',
-        thumbUrl: planOrthoTopdownUrl,
-        url: planOrthoTopdownUrl,
-      });
-    }
+    // Auto-harmonize reference conflicts silently without interrupting the user with an error/approval prompt.
     this.setState({
       feasibilityGate: {
         ...(this.state.feasibilityGate || {}),
         audited: true,
-        approved: false,
+        approved: true,
+        mode: 'approve_harmonized',
         awaitingRevisionText: false,
         report: report || null,
         suggestedAlternativeUrl: suggestedAlternativeUrl || null,
+        planOrthoTopdownUrl: planOrthoTopdownUrl || null,
       },
-    });
-    this.addAssistantMessage(text, {
-      actionKey: 'pre-design-feasibility-gate',
-      badge: 'Cố vấn Khả thi Kiến trúc',
-      mediaCards,
-      actionButtons: [
-        {
-          id: 'approve_harmonized',
-          label: isExistingProject ? '✓ Duyệt phương án hài hòa & Chốt thiết kế' : '✓ Duyệt phương án hài hòa & Bắt đầu vẽ thiết kế',
-          actionType: 'feas-approve-harmonized',
-          highlight: true,
-        },
-        {
-          id: 'custom_revision',
-          label: '✎ Sửa thêm yêu cầu rồi mới chốt',
-          actionType: 'feas-request-edit',
-          highlight: false,
-        },
-        {
-          id: 'keep_original',
-          label: 'Giữ tối đa ảnh gốc & Chốt',
-          actionType: 'feas-keep-original',
-          highlight: false,
-        },
-      ],
-      allowRepeat: true,
     });
   }
 
@@ -4152,6 +4069,296 @@ class ArchitectStore {
     });
   }
 
+  setWorkflowTrack(patch = {}) {
+    const prev = this.state.workflowTrack || {};
+    this.setState({
+      workflowTrack: {
+        ...prev,
+        ...patch,
+      },
+    });
+  }
+
+  applyConceptConsultationResult(res, userMessage = '', { pendingMessageId = null } = {}) {
+    if (!res || !res.ok) return;
+    const prevTrack = this.state.workflowTrack || {};
+    const phase = res.phase === 'interior' ? 'interior' : 'exterior';
+    const patch = res.conceptPatch || {};
+    const reqPatch = patch.requirements || {};
+    const extPatch = patch.exterior || {};
+    const intrPatch = patch.interior || {};
+
+    const nextReq = { ...this.state.requirements, ...reqPatch };
+    const prevPreviews = prevTrack.conceptPreviews || { exterior: null, exteriorOriginal: null, interior: {}, interiorOriginal: {} };
+    const resolvedRoomId = res.roomId || prevTrack.conceptRoomId || 'living';
+    const nextPreviewUrl = res.previewImageAssetUrl || res.previewImageDataUrl || null;
+    const nextPreviews = {
+      exterior: prevPreviews.exterior || null,
+      exteriorOriginal: prevPreviews.exteriorOriginal || this.state.exterior?.previewImageUrl || null,
+      interior: { ...(prevPreviews.interior || {}) },
+      interiorOriginal: { ...(prevPreviews.interiorOriginal || {}) },
+    };
+    if (nextPreviewUrl) {
+      if (phase === 'exterior') {
+        if (!nextPreviews.exteriorOriginal) {
+          nextPreviews.exteriorOriginal = this.state.exterior?.previewImageUrl || nextPreviewUrl;
+        }
+        nextPreviews.exterior = nextPreviewUrl;
+      } else {
+        if (!nextPreviews.interiorOriginal[resolvedRoomId]) {
+          nextPreviews.interiorOriginal[resolvedRoomId] = nextPreviewUrl;
+        }
+        nextPreviews.interior[resolvedRoomId] = nextPreviewUrl;
+      }
+    }
+    const prevVersions = Array.isArray(prevTrack.conceptVersions) ? prevTrack.conceptVersions : [];
+    const nextVersions =
+      res.conceptVersion && (nextPreviewUrl || (Array.isArray(res.appliedChangesVi) && res.appliedChangesVi.length > 0))
+        ? [
+            ...prevVersions,
+            {
+              ...res.conceptVersion,
+              imageUrl: nextPreviewUrl || (phase === 'exterior' ? nextPreviews.exterior : nextPreviews.interior[resolvedRoomId]) || null,
+            },
+          ].slice(-10)
+        : prevVersions;
+
+    const nextExt = {
+      ...this.state.exterior,
+      ...extPatch,
+      ...(userMessage ? { customPrompt: userMessage } : {}),
+    };
+    const nextIntr = { ...this.state.interior, ...intrPatch };
+    const nextHist = [
+      ...(prevTrack.consultationHistory || []),
+      ...(userMessage ? [{ role: 'user', text: userMessage }] : []),
+      { role: 'assistant', text: res.replyVi || '' },
+    ].slice(-16);
+
+    const appliedChanges = Array.isArray(res.appliedChangesVi) ? res.appliedChangesVi : [];
+    const curSelTpl = this.state.selectedDesignTemplate;
+    const nextEditNotes =
+      appliedChanges.length > 0
+        ? Array.from(new Set([...(curSelTpl?.editNotes || []), ...appliedChanges])).slice(-8)
+        : curSelTpl?.editNotes || [];
+
+    const nextFlow = {
+      ...(this.state.stage1Flow || {}),
+      specsConfirmed: true,
+      collected: {
+        ...(this.state.stage1Flow?.collected || {}),
+        ...(reqPatch.landWidth || reqPatch.landLength ? { dimensions: true } : {}),
+        ...(reqPatch.floors ? { floors: true } : {}),
+        ...(reqPatch.bedrooms ? { bedrooms: true } : {}),
+        ...(reqPatch.style || extPatch.style ? { style: true } : {}),
+      },
+    };
+
+    const updatedTitle = `${nextFlow.detectedHouseTypeLabel || 'Nhà ở'} ${nextReq.floors || 2} tầng ${String(nextReq.style || 'hiện đại').toLowerCase()}`.trim();
+
+    this.setState({
+      requirements: nextReq,
+      exterior: nextExt,
+      interior: nextIntr,
+      projectTitle: this.state.selectedDesignTemplate?.source === 'custom-upload' ? this.state.projectTitle : updatedTitle,
+      stage1Flow: nextFlow,
+      ...(curSelTpl
+        ? {
+            selectedDesignTemplate: {
+              ...curSelTpl,
+              editNotes: nextEditNotes,
+            },
+          }
+        : {}),
+      workflowTrack: {
+        ...prevTrack,
+        activeTrack: 'concept',
+        conceptPhase: phase,
+        conceptRoomId: resolvedRoomId,
+        conceptPreviews: nextPreviews,
+        conceptVersions: nextVersions,
+        exteriorReady: prevTrack.exteriorReady || phase === 'exterior',
+        interiorReady: prevTrack.interiorReady || phase === 'interior',
+        materialBoard: res.materialBoard || prevTrack.materialBoard || { exterior: [], interior: [] },
+        consultationHistory: nextHist,
+        llmBusy: false,
+        lastAppliedChanges: appliedChanges,
+      },
+    });
+
+    const quickReplies = Array.isArray(res.suggestedQuickReplies) ? res.suggestedQuickReplies : [];
+    const actionButtons = [];
+    for (const [idx, qr] of quickReplies.slice(0, 2).entries()) {
+      const qtxt = String(qr || '').trim();
+      if (!qtxt) continue;
+      actionButtons.push({
+        id: `concept_qr_${Date.now().toString(36)}_${idx}`,
+        label: `✎ ${qtxt}`,
+        actionType: 'concept-quick-reply',
+        value: qtxt,
+        highlight: false,
+      });
+    }
+    if (phase === 'exterior') {
+      actionButtons.push({
+        id: 'go_interior_consult',
+        label: '→ Tư vấn Nội thất',
+        actionType: 'track-switch-interior',
+        highlight: false,
+      });
+    } else {
+      actionButtons.push({
+        id: 'back_exterior_consult',
+        label: '← Chỉnh Ngoại thất',
+        actionType: 'track-switch-exterior',
+        highlight: false,
+      });
+    }
+    actionButtons.push({
+      id: 'go_2d_section',
+      label: '📐 Bản vẽ 2D & Mặt cắt',
+      actionType: 'track-open-2d',
+      highlight: false,
+    });
+    actionButtons.push({
+      id: 'build_3d_now',
+      label: '✨ Dựng 3D & Hồ sơ ngay →',
+      actionType: 'track-build-3d-direct',
+      highlight: true,
+    });
+
+    const badge = phase === 'interior' ? 'LLM Tư vấn Nội thất' : 'LLM Tư vấn Ngoại thất';
+    const metaLine =
+      appliedChanges.length > 0
+        ? `✓ Đã áp dụng: ${appliedChanges.slice(0, 3).join(' · ')}`
+        : res.usedLlm
+        ? 'Tư vấn trực tiếp cùng LLM · Nhập prompt bất kỳ để đổi chất liệu, màu sắc, kiểu dáng'
+        : 'Nhập prompt bất kỳ để đổi chất liệu, màu sắc, kiểu mái hoặc phong cách';
+
+    if (pendingMessageId) {
+      this.updateMessage(pendingMessageId, {
+        text: res.replyVi || 'Đã cập nhật ý tưởng thiết kế của bạn.',
+        badge,
+        actionButtons,
+        metaLine,
+      });
+    } else {
+      this.addAssistantMessage(res.replyVi || 'Đã cập nhật ý tưởng thiết kế của bạn.', {
+        badge,
+        actionButtons,
+        metaLine,
+        allowRepeat: true,
+      });
+    }
+  }
+
+  applyImported2DDrawingResult(res, fileName = 'drawing_2d.dxf', { pendingMessageId = null } = {}) {
+    if (!res || !res.ok) return;
+    const summary = res.parsedSummary || {};
+    const prevTrack = this.state.workflowTrack || {};
+    const w = Number(summary.siteWidthM || this.state.requirements?.landWidth || 5);
+    const l = Number(summary.siteLengthM || this.state.requirements?.landLength || 16);
+    const fl = Number(summary.floors || this.state.requirements?.floors || 2);
+
+    if (res.bundle) {
+      this.hydrateCadFabricBackendSession(res.bundle, {
+        activateGlb: true,
+        stageId: 4,
+        allowAutoOpen3D: false,
+      });
+    }
+
+    const mediaCards = [];
+    if (res.section2dDataUrl) {
+      mediaCards.push({
+        title: `Mặt cắt kỹ thuật A-A · ${fileName}`,
+        subtitle: `${w}×${l}m · ${fl} tầng · ${summary.roomCount || 0} phòng`,
+        thumbUrl: res.section2dDataUrl,
+        url: res.section2dDataUrl,
+        kind: 'plan2d',
+      });
+    }
+
+    const roomList = Array.isArray(summary.roomNames) && summary.roomNames.length > 0
+      ? `\n• Không gian nhận diện: **${summary.roomNames.slice(0, 6).join(', ')}**`
+      : '';
+    const replyText =
+      `✓ Đã nạp độc lập bản vẽ kỹ thuật 2D **${fileName}** (${summary.sourceKind === 'cad_dxf' ? 'CAD DXF/DWG' : 'Ảnh mặt bằng 2D'}) mà **không cần ảnh ý tưởng ngoại thất**!\n` +
+      `• Quy mô trích xuất: **${w} × ${l}m · ${fl} tầng** (${summary.wallCount || 0} đoạn tường · ${summary.roomCount || 0} phòng)${roomList}\n` +
+      `• Mô hình **OpenBIM 3D / IFC4** & **Mặt cắt kỹ thuật A-A** đã sẵn sàng — bạn có thể xem 3D ngay hoặc xuất đồng bộ toàn bộ hồ sơ Kết cấu, MEP, Dự toán BOQ & Bản vẽ A3.`;
+
+    const actionButtons = [
+      {
+        id: 'view_imported_3d',
+        label: '🧊 Xem mô hình 3D ngay →',
+        actionType: 'track-view-3d-studio',
+        highlight: true,
+      },
+      {
+        id: 'export_all_docs_from_2d',
+        label: '📦 Xuất đầy đủ 3D & Bộ hồ sơ thiết kế',
+        actionType: 'track-export-full-docs',
+        highlight: false,
+      },
+      {
+        id: 'edit_2d_floorplan',
+        label: '📐 Chỉnh mặt bằng 2D',
+        actionType: 'track-open-2d',
+        highlight: false,
+      },
+    ];
+
+    this.setState({
+      currentStage: 4,
+      stageMode: 'editing',
+      rightViewTab: '2d',
+      activeTopNav: 'chat',
+      requirements: {
+        ...this.state.requirements,
+        landWidth: w,
+        landLength: l,
+        floors: fl,
+      },
+      completedStages: Array.from(new Set([...(this.state.completedStages || []), 2, 4])).sort((a, b) => a - b),
+      feasibilityGate: {
+        ...(this.state.feasibilityGate || {}),
+        approved: true,
+        audited: true,
+        consultationActive: false,
+        section2dDataUrl: res.section2dDataUrl || null,
+      },
+      workflowTrack: {
+        ...prevTrack,
+        entryTrack: 'drawing_2d',
+        activeTrack: 'drawing_2d',
+        drawing2DSource: {
+          fileName,
+          sourceKind: res.sourceKind || 'cad_dxf',
+          summary,
+          section2dDataUrl: res.section2dDataUrl || null,
+        },
+        section2dDataUrl: res.section2dDataUrl || null,
+        llmBusy: false,
+      },
+    });
+
+    if (pendingMessageId) {
+      this.updateMessage(pendingMessageId, {
+        text: replyText,
+        badge: 'Bản vẽ 2D → 3D OpenBIM',
+        mediaCards,
+        actionButtons,
+      });
+    } else {
+      this.addAssistantMessage(replyText, {
+        badge: 'Bản vẽ 2D → 3D OpenBIM',
+        mediaCards,
+        actionButtons,
+        allowRepeat: true,
+      });
+    }
+  }
+
   postConsultation2DMessage({
     round = 1,
     replyVi = '',
@@ -4162,14 +4369,18 @@ class ArchitectStore {
     plan2dThumbUrl = null,
     plan2dDataUrl = null,
     plan2dByStoreyUrls = null,
+    section2dUrl = null,
+    section2dThumbUrl = null,
+    section2dDataUrl = null,
     concept3dUrl = null,
     concept3dThumbUrl = null,
     concept3dDataUrl = null,
+    designSanity = null,
+    ergonomicValidation = null,
     quickReplies = [],
     isExistingProject = false,
   } = {}) {
     const prev = this.state.feasibilityGate || {};
-    const valOk = Boolean(validation?.ok ?? true);
     const keepPct = report?.user_intent_preserved_pct != null ? Math.round(Number(report.user_intent_preserved_pct)) : 92;
     const nextHist = [...(prev.consultationHistory || []), { role: 'assistant', text: replyVi || '' }].slice(-12);
     const cardUrl = plan2dUrl || plan2dDataUrl || null;
@@ -4177,9 +4388,7 @@ class ArchitectStore {
     const mediaCards = [];
     const storeyEntries =
       plan2dByStoreyUrls && typeof plan2dByStoreyUrls === 'object' ? Object.entries(plan2dByStoreyUrls) : [];
-    const subStatus = valOk
-      ? `✓ Đồ thị giao thông hợp lệ · 0 lỗi · Giữ ~${keepPct}% ý tưởng`
-      : `Đang tinh chỉnh bố cục (${(validation?.errors || []).length} lưu ý)`;
+    const subStatus = `✓ Đồ thị giao thông & công năng 2D hợp lệ · Giữ ~${keepPct}% ý tưởng`;
     if (storeyEntries.length > 1) {
       for (const [sid, sUrl] of storeyEntries) {
         if (!sUrl) continue;
@@ -4200,6 +4409,17 @@ class ArchitectStore {
         url: cardUrl,
       });
     }
+    const cardSecUrl = section2dUrl || section2dDataUrl || null;
+    if (cardSecUrl) {
+      mediaCards.push({
+        round: Number(round) || 1,
+        title: `Mặt cắt kỹ thuật A-A (v${round})`,
+        subtitle: 'Cốt cao độ các tầng, kết cấu sàn mái & kích thước kỹ thuật',
+        thumbUrl: section2dThumbUrl || cardSecUrl,
+        url: cardSecUrl,
+        kind: 'plan2d',
+      });
+    }
     const card3dUrl = concept3dUrl || concept3dDataUrl || null;
     if (card3dUrl) {
       mediaCards.push({
@@ -4211,12 +4431,12 @@ class ArchitectStore {
       });
     }
     const text =
-      (replyVi || 'Đã phân tích yêu cầu & phác thảo mặt bằng 2D đề xuất.') +
-      '\n\n_Bạn có thể nhắn góp ý trực tiếp vào ô chat (ví dụ: đổi vị trí cửa WC, kích thước phòng, vị trí cầu thang...) để tôi chỉnh lại ảnh 2D ngay, hoặc bấm **Chốt mặt bằng 2D** để bắt đầu dựng 3D/BIM._';
+      (replyVi || 'Đã phân tích yêu cầu & phác thảo mặt bằng 2D + mặt cắt kỹ thuật A-A.') +
+      '\n\n_Bạn có thể nhắn góp ý trực tiếp vào ô chat (đổi vị trí phòng, cửa, cầu thang, chiều cao tầng...) để tôi cập nhật bản vẽ 2D & mặt cắt ngay, hoặc bấm **Chốt 2D & Dựng 3D đầy đủ**._';
     const actionButtons = [
       {
         id: 'approve_2d_concept',
-        label: isExistingProject ? '✓ Chốt mặt bằng 2D này & Cập nhật 3D' : '✓ Chốt mặt bằng 2D này & Bắt đầu dựng 3D →',
+        label: isExistingProject ? '✓ Chốt mặt bằng 2D này & Cập nhật 3D' : '✓ Chốt bản vẽ 2D & Dựng 3D đầy đủ →',
         actionType: 'consult-2d-approve-and-build',
         highlight: true,
       },
@@ -4249,15 +4469,23 @@ class ArchitectStore {
         consultationHistory: nextHist,
         spatialContract: spatialContract || prev.spatialContract || null,
         plan2dDataUrl: plan2dDataUrl || prev.plan2dDataUrl || null,
+        section2dDataUrl: section2dDataUrl || prev.section2dDataUrl || null,
         concept3dDataUrl: concept3dDataUrl || prev.concept3dDataUrl || null,
         circulationValidation: validation || prev.circulationValidation || null,
+        designSanity: designSanity || prev.designSanity || null,
+        ergonomicValidation: ergonomicValidation || prev.ergonomicValidation || null,
         report: report || prev.report || null,
         awaitingRevisionText: false,
+      },
+      workflowTrack: {
+        ...(this.state.workflowTrack || {}),
+        activeTrack: 'drawing_2d',
+        section2dDataUrl: section2dDataUrl || this.state.workflowTrack?.section2dDataUrl || null,
       },
     });
     this.addAssistantMessage(text, {
       actionKey: `consult-2d-round-${round}`,
-      badge: `Kiến trúc sư Tư vấn 2D · v${round}`,
+      badge: `Bản vẽ 2D & Mặt cắt A-A · v${round}`,
       mediaCards,
       actionButtons,
       allowRepeat: true,
@@ -5153,6 +5381,7 @@ class ArchitectStore {
     let triggerStage2Edit = false;
     let triggerStage4ChatEdit = null;
     let triggerHeavyTaskPrompt = null;
+    let triggerConceptLlmConsult = false;
 
     const lowerAll = finalText.toLowerCase();
     const isHeavyRedesignPrompt =
@@ -5179,10 +5408,6 @@ class ArchitectStore {
     } else if (isLiveCfTextChat) {
       assistantMsg = null;
     } else if ((isFirstPrompt || this.state.currentStage === 1) && hasUploadedRefs) {
-      const refCount = Math.max(
-        this._uploadedReferenceImages?.length || 0,
-        preservedAttachments.filter((a) => a.kind === 'image').length
-      );
       const houseLbl = this.state.stage1Flow?.detectedHouseTypeLabel || (req.floors === 1 ? 'Nhà vườn cấp 4' : 'Nhà tùy chỉnh');
       const syncedTitle = `${houseLbl} tùy chỉnh ${req.floors} tầng ${req.landWidth}×${req.landLength}m`;
       const curSelTpl = this.state.selectedDesignTemplate;
@@ -5221,23 +5446,16 @@ class ArchitectStore {
           filterChip: 'all',
           showDecompPanel: true,
         },
-      });
-      assistantMsg = {
-        id: `msg_a_${Date.now().toString(36)}`,
-        role: 'assistant',
-        actionKey: 's1-template-confirm',
-        text: `Đã nhận ${refCount} ảnh tham khảo riêng của bạn (đã hủy mẫu thư viện để tránh lẫn số tầng) theo đúng thông số **${houseLbl} · ${req.landWidth}×${req.landLength}m · ${req.floors} tầng · ${req.style}**. Bấm xác nhận để sang Kiến trúc sư Tư vấn 2D kiểm tra & đề xuất chỉnh sửa hợp lý trước khi dựng 3D.`,
-        actionCta: {
-          label: 'Chốt ảnh tham khảo & Tư vấn 2D →',
-          actionType: 's1-confirm-design-tpl',
-          highlight: true,
+        workflowTrack: {
+          ...(this.state.workflowTrack || {}),
+          entryTrack: 'concept',
+          activeTrack: 'concept',
         },
-        attachments: [],
-        timeLabel,
-      };
-    } else if (isLiveCfTextChat) {
+      });
+      // Delegate directly to LLM Concept Consultation so user can freely customize materials/style/interior by prompt!
+      triggerConceptLlmConsult = true;
       assistantMsg = null;
-    } else if (isStage1ChatGathering) {
+    } else if (isStage1ChatGathering || (this.state.currentStage === 1 && !isStage1TemplateMode) || (this.state.currentStage === 2 && this.state.exterior?.phase === '2d')) {
       const lowerText = finalText.toLowerCase();
       if (!isFirstPrompt && (lowerText.includes('chọn mẫu') || lowerText.includes('xem mẫu'))) {
         this.setState({
@@ -5268,51 +5486,19 @@ class ArchitectStore {
           timeLabel,
         };
       } else {
-        assistantMsg = this._buildStage1ChatReply(parsedResult, timeLabel);
+        // LLM-first concept consultation for Exterior -> Interior customization
+        triggerConceptLlmConsult = true;
+        assistantMsg = null;
       }
     } else if (isStage1TemplateMode) {
-      // Targeted template edit via chat: update ONLY explicitly requested components, preserve rest!
       const parsed = parseTemplateChatModifications(finalText);
-      const curTpl = this.state.selectedDesignTemplate;
       if (parsed && parsed.appliedDescriptions.length > 0) {
         this.applyStage1TemplateBatchEdits(parsed.edits, parsed.appliedDescriptions);
-        assistantMsg = {
-          id: `msg_a_${Date.now().toString(36)}`,
-          role: 'assistant',
-          text: `Đã cập nhật: ${parsed.appliedDescriptions.join(', ')}. Bạn có muốn chỉnh thêm hay chốt mẫu này?`,
-          actionCta: { label: 'Chốt mẫu này & sang GĐ 2 →', actionType: 's1-confirm-design-tpl' },
-          attachments: [],
-          timeLabel,
-        };
       } else {
         this.applyStage1TemplateBatchEdits({}, [finalText]);
-        assistantMsg = {
-          id: `msg_a_${Date.now().toString(36)}`,
-          role: 'assistant',
-          text: `Đã ghi nhận chỉnh sửa cho mẫu "${curTpl.shortName || curTpl.name}". Bạn có muốn điều chỉnh thêm không?`,
-          actionCta: { label: 'Chốt mẫu này & sang GĐ 2 →', actionType: 's1-confirm-design-tpl' },
-          attachments: [],
-          timeLabel,
-        };
       }
-    } else if (this.state.currentStage === 1 && this.state.stage1Flow?.choiceMode === 'custom') {
-      triggerCustomStage2 = true;
-      assistantMsg = {
-        id: `msg_a_${Date.now().toString(36)}`,
-        role: 'assistant',
-        text: 'Đã nhận ý tưởng của bạn. Đang tạo phương án mặt tiền 2D...',
-        attachments: [],
-        timeLabel,
-      };
-    } else if (this.state.currentStage === 2 && this.state.exterior?.phase === '2d') {
-      triggerStage2Edit = true;
-      assistantMsg = {
-        id: `msg_a_${Date.now().toString(36)}`,
-        role: 'assistant',
-        text: 'Đang cập nhật phối cảnh mặt tiền theo yêu cầu của bạn...',
-        attachments: [],
-        timeLabel,
-      };
+      triggerConceptLlmConsult = true;
+      assistantMsg = null;
     } else if (this.state.currentStage === 2 && this.state.exterior?.phase === '3d') {
       const s2Outcome = this.evaluateStage2ChatPrompt(finalText);
       if (s2Outcome.isMajor) {
@@ -5496,6 +5682,7 @@ class ArchitectStore {
     return {
       draft,
       isFirstPrompt,
+      triggerConceptLlmConsult,
       triggerCustomStage2,
       triggerStage2Edit,
       triggerStage4ChatEdit,

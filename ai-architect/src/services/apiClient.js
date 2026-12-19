@@ -1,4 +1,4 @@
-const DEFAULT_BASE_URL = import.meta.env.VITE_API_BASE_URL || '/api';
+const DEFAULT_BASE_URL = (typeof import.meta !== 'undefined' && import.meta.env?.VITE_API_BASE_URL) || '/api';
 
 export class RestApiClient {
   constructor(baseUrl = DEFAULT_BASE_URL) {
@@ -20,7 +20,7 @@ export class RestApiClient {
   }
 
   subscribeSSE(jobId, onEvent, onError) {
-    const source = new EventSource(`${this.baseUrl}/ai/jobs/${encodeURIComponent(jobId)}/stream`);
+    const source = new EventSource(`${this.baseUrl}/cadfabric/v2/jobs/${encodeURIComponent(jobId)}/stream`);
     source.onmessage = (event) => {
       try {
         onEvent(JSON.parse(event.data));

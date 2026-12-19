@@ -141,6 +141,8 @@ export function registerCadFabricV2Routes(app: Express): void {
       );
       let plan2dAssetUrl: string | null = null;
       let plan2dThumbUrl: string | null = null;
+      let section2dAssetUrl: string | null = null;
+      let section2dThumbUrl: string | null = null;
       let concept3dAssetUrl: string | null = null;
       let concept3dThumbUrl: string | null = null;
       if (reqProjId && projectDir) {
@@ -152,6 +154,12 @@ export function registerCadFabricV2Routes(app: Express): void {
           plan2dAssetUrl = `/api/cadfabric/projects/${encodeURIComponent(reqProjId)}/asset?path=${encodeURIComponent(foundRel)}&v=${ts}`;
           plan2dThumbUrl = `/api/cadfabric/projects/${encodeURIComponent(reqProjId)}/thumb?path=${encodeURIComponent(foundRel)}&w=640&v=${ts}`;
         }
+        const candSecRels = [`inputs/concept_2d_section_v${roundNum}.png`, 'inputs/concept_2d_section_v1.png'];
+        const foundSecRel = candSecRels.find((r) => fs.existsSync(path.join(projectDir, r)));
+        if (foundSecRel) {
+          section2dAssetUrl = `/api/cadfabric/projects/${encodeURIComponent(reqProjId)}/asset?path=${encodeURIComponent(foundSecRel)}&v=${ts}`;
+          section2dThumbUrl = `/api/cadfabric/projects/${encodeURIComponent(reqProjId)}/thumb?path=${encodeURIComponent(foundSecRel)}&w=640&v=${ts}`;
+        }
         const cand3dRels = [`inputs/concept_3d_preview_v${roundNum}.png`, 'inputs/concept_3d_preview_approved.png'];
         const found3dRel = cand3dRels.find((r) => fs.existsSync(path.join(projectDir, r)));
         if (found3dRel) {
@@ -162,12 +170,115 @@ export function registerCadFabricV2Routes(app: Express): void {
       res.json({
         ...rpcRes,
         ...(plan2dAssetUrl ? { plan2dAssetUrl, plan2dThumbUrl } : {}),
+        ...(section2dAssetUrl ? { section2dAssetUrl, section2dThumbUrl } : {}),
         ...(concept3dAssetUrl ? { concept3dAssetUrl, concept3dThumbUrl } : {}),
       });
     } catch (err) {
       res.status(400).json({
         ok: false,
         error: err instanceof Error ? err.message : 'Không thể trao đổi với Kiến trúc sư Tư vấn 2D.',
+      });
+    }
+  });
+
+  app.post('/api/cadfabric/v2/concept/consult', async (req: Request, res: Response) => {
+    try {
+      const ownerKey = resolveProjectOwnerKey(req, res, { createGuestIfMissing: true })!;
+      const body = req.body || {};
+      const reqProjId = String(body.projectId || '').trim();
+      let projectDir: string | null = null;
+      if (reqProjId) {
+        if (!projectRepo.canAccessCadFabricProject(reqProjId, ownerKey)) {
+          res.status(403).json({ ok: false, error: 'Bạn không có quyền truy cập dự án này.' });
+          return;
+        }
+        projectDir = resolveProjectDir(reqProjId);
+      }
+      const rpcRes = await cadfabricRpc.call(
+        'concept_consult',
+        {
+          ...(projectDir ? { project_dir: projectDir } : {}),
+          user_message: String(body.userMessage || body.message || ''),
+          phase: String(body.phase || 'auto'),
+          current_phase: String(body.currentPhase || 'exterior'),
+          room_id: String(body.roomId || body.room_id || 'living'),
+          requirements: body.requirements && typeof body.requirements === 'object' ? body.requirements : {},
+          exterior: body.exterior && typeof body.exterior === 'object' ? body.exterior : {},
+          interior: body.interior && typeof body.interior === 'object' ? body.interior : {},
+          reference_images: Array.isArray(body.referenceImages) ? body.referenceImages : [],
+          base_image_data_url: typeof body.baseImageDataUrl === 'string' ? body.baseImageDataUrl : undefined,
+          chat_history: Array.isArray(body.chatHistory) ? body.chatHistory : [],
+          generate_visual: body.generateVisual !== false,
+          timeout_s: Number(body.timeoutS || 55),
+        },
+        { timeoutMs: 120000 }
+      );
+      let previewImageAssetUrl: string | null = null;
+      const relPreview = String(rpcRes?.previewImageRelPath || '').trim();
+      if (reqProjId && relPreview) {
+        previewImageAssetUrl = `/api/cadfabric/projects/${encodeURIComponent(reqProjId)}/asset?path=${encodeURIComponent(relPreview)}&v=${Date.now()}`;
+      }
+      res.json({
+        ...rpcRes,
+        ...(previewImageAssetUrl ? { previewImageAssetUrl } : {}),
+      });
+    } catch (err) {
+      res.status(400).json({
+        ok: false,
+        error: err instanceof Error ? err.message : 'Không thể tư vấn ý tưởng với LLM.',
+      });
+    }
+  });
+
+  app.post('/api/cadfabric/v2/import/2d-drawing', async (req: Request, res: Response) => {
+    try {
+      const ownerKey = resolveProjectOwnerKey(req, res, { createGuestIfMissing: true })!;
+      const body = req.body || {};
+      const rpcRes = await cadfabricRpc.call(
+        'import_2d_drawing_to_bim',
+        {
+          projects_root: getRuntimeProjectsRootDir(),
+          file_name: String(body.fileName || 'drawing_2d.dxf'),
+          mime_type: String(body.mimeType || ''),
+          dxf_text: typeof body.textContent === 'string' ? body.textContent : undefined,
+          file_base64: typeof body.fileBase64 === 'string' ? body.fileBase64 : undefined,
+          data_url: typeof body.dataUrl === 'string' ? body.dataUrl : undefined,
+          floors: Number(body.floors || 2),
+          landWidth: Number(body.landWidth || 5),
+          landLength: Number(body.landLength || 16),
+          storey_id: String(body.storeyId || 'F1'),
+          project_code: body.projectCode ? String(body.projectCode) : undefined,
+          build_full_docs: Boolean(body.buildFullDocs),
+        },
+        { timeoutMs: 240000 }
+      );
+      const projectId = String(rpcRes?.projectId || '').trim();
+      const rev = String(rpcRes?.rev || 'rev1').trim();
+      if (projectId) {
+        ensureCadFabricProjectOwnerRecord(
+          ownerKey,
+          projectId,
+          {
+            projectCode: body.projectCode,
+            projectTitle: body.projectTitle || `Dự án từ bản vẽ 2D (${String(body.fileName || 'CAD')})`,
+            requirements: {
+              landWidth: rpcRes?.parsedSummary?.siteWidthM || body.landWidth || 5,
+              landLength: rpcRes?.parsedSummary?.siteLengthM || body.landLength || 16,
+              floors: rpcRes?.parsedSummary?.floors || body.floors || 2,
+            },
+          },
+          rev
+        );
+      }
+      const bundle = projectId ? buildCadFabricPresentationBundle(projectId, rev) : null;
+      res.status(201).json({
+        ...rpcRes,
+        bundle,
+      });
+    } catch (err) {
+      res.status(400).json({
+        ok: false,
+        error: err instanceof Error ? err.message : 'Không thể dựng mô hình 3D từ bản vẽ 2D đầu vào.',
       });
     }
   });
@@ -632,17 +743,32 @@ export function registerCadFabricV2Routes(app: Express): void {
     }
     try {
       const rev = String(req.body?.rev || 'rev1').trim();
-      const result = await cadfabricRpc.call('clash_check', {
+      const autoResolve = req.body?.autoResolve !== false;
+      let result = await cadfabricRpc.call('clash_check', {
         project_dir: projectDir,
         rev,
         force: req.body?.force !== false,
       });
+      const beforeClashCount = Number(result?.total_count || (Array.isArray(result?.clashes) ? result.clashes.length : 0) || 0);
+      let autoResolved = false;
+      if (autoResolve && beforeClashCount > 0) {
+        result = await cadfabricRpc.call(
+          'clash_resolve',
+          {
+            project_dir: projectDir,
+            rev,
+            clashIds: null,
+          },
+          { timeoutMs: 90000 }
+        );
+        autoResolved = true;
+      }
       const bundle = buildCadFabricPresentationBundle(projectId, rev);
-      res.json({ ...result, bundle });
+      res.json({ ...result, autoResolved, beforeClashCount, bundle });
     } catch (err) {
       res.status(400).json({
         ok: false,
-        error: err instanceof Error ? err.message : 'Không thể kiểm tra xung đột MEP 3D.',
+        error: err instanceof Error ? err.message : 'Không thể kiểm tra & xử lý xung đột MEP 3D.',
       });
     }
   });
@@ -746,8 +872,8 @@ export function registerCadFabricV2Routes(app: Express): void {
       const bundle = buildCadFabricPresentationBundle(projectId, rev);
       const uiCode = String(uiPayload?.projectCode || bundle?.project?.projectCode || '').trim();
       if (uiCode && bundle) {
-        const acc = getOptionalAuthedAccount(req);
-        const existingRec = projectRepo.getProject(uiCode, acc?.email || null);
+        const ownerKey = resolveProjectOwnerKey(req, res) || getOptionalAuthedAccount(req)?.email || null;
+        const existingRec = projectRepo.getProject(uiCode, ownerKey);
         if (existingRec) {
           const boqM = Number(bundle.budget?.detailedBoqM || 0);
           const budgetLbl = boqM > 0 ? `${(boqM / 1000).toFixed(2).replace('.', ',')} tỷ đ` : undefined;
@@ -757,7 +883,7 @@ export function registerCadFabricV2Routes(app: Express): void {
             requirements: uiPayload?.requirements || existingRec.snapshot.requirements,
           };
           const nonRoofCount = (bundle.cadModel?.storeys || []).filter((s: any) => !s.isRoof).length;
-          projectRepo.upsertSnapshot(uiCode, acc?.email || null, {
+          projectRepo.upsertSnapshot(uiCode, ownerKey, {
             meta: {
               projectTitle: nextSnap.projectTitle,
               ...(budgetLbl ? { estimatedBudgetLabel: budgetLbl } : {}),
@@ -793,13 +919,30 @@ export function registerCadFabricV2Routes(app: Express): void {
     }
     try {
       const rev = String(req.body?.rev || 'rev1').trim();
-      const audit = await cadfabricRpc.call(
+      const autoFix = req.body?.autoFix !== false;
+      let audit = await cadfabricRpc.call(
         'audit_construction_readiness',
         { project_dir: projectDir, rev, write_reports: true },
         { timeoutMs: 120000 }
       );
+      const hasAiBlockers =
+        Number(audit?.boq_audit?.ai_fixable_count || 0) > 0 ||
+        audit?.parity?.ok === false ||
+        audit?.pdf_audit?.ok === false;
+      let autoFixed = false;
+      if (autoFix && hasAiBlockers) {
+        const fixRes = await cadfabricRpc.call(
+          'autofix_handover_blockers',
+          { project_dir: projectDir, rev, rebuild_zip: true },
+          { timeoutMs: 240000 }
+        );
+        if (fixRes?.audit) {
+          audit = fixRes.audit;
+        }
+        autoFixed = true;
+      }
       const bundle = buildCadFabricPresentationBundle(projectId, rev);
-      res.json({ ok: true, audit, bundle });
+      res.json({ ok: true, audit, autoFixed, bundle });
     } catch (err) {
       res.status(400).json({
         ok: false,
@@ -1158,6 +1301,8 @@ export function registerCadFabricV2Routes(app: Express): void {
         stageId: Number(req.body?.stageId || 2),
         createRevision: Boolean(req.body?.createRevision),
         targetGuid: req.body?.targetGuid ? String(req.body.targetGuid) : undefined,
+        selectedPart: req.body?.selectedPart ? String(req.body.selectedPart) : undefined,
+        penAnnotation: req.body?.penAnnotation || undefined,
         executionMode: req.body?.executionMode ? String(req.body.executionMode) : 'apply',
       });
       const activeRev = String(result?.rev || rev);
@@ -1284,12 +1429,42 @@ export function registerCadFabricV2Routes(app: Express): void {
     }
   });
 
+  app.post('/api/cadfabric/v2/projects/:projectId/sanity/audit', async (req: Request, res: Response) => {
+    const projectId = String(req.params.projectId || '').trim();
+    const projectDir = resolveProjectDir(projectId);
+    if (!projectDir) {
+      res.status(404).json({ ok: false, error: 'Không tìm thấy dự án AI Architect.' });
+      return;
+    }
+    try {
+      const rev = String(req.body?.rev || 'rev1').trim();
+      const autoRepair = req.body?.autoRepair !== false && req.body?.auto_repair !== false;
+      const rebuildIfc = req.body?.rebuildIfc !== false && req.body?.rebuild_ifc !== false;
+      const result = await cadfabricRpc.call(
+        'bim_audit_design_sanity',
+        { project_dir: projectDir, rev, auto_repair: autoRepair, rebuild_ifc: rebuildIfc },
+        { timeoutMs: 90000 }
+      );
+      const bundle = autoRepair ? buildCadFabricPresentationBundle(projectId, rev) : null;
+      res.json({ ok: true, ...result, rev, ...(bundle ? { bundle } : {}) });
+    } catch (err) {
+      res.status(400).json({
+        ok: false,
+        error: err instanceof Error ? err.message : 'Không thể kiểm tra công năng S1–S8.',
+      });
+    }
+  });
+
   app.post('/api/cadfabric/v2/generate/text-to-bim', async (req: Request, res: Response) => {
     try {
+      const ownerKey = resolveProjectOwnerKey(req, res, { createGuestIfMissing: true })!;
       const result = await cadfabricRpc.call('multimodal_text_to_bim', {
         ...(req.body || {}),
         projects_root: getRuntimeProjectsRootDir(),
       });
+      const pid = String(result?.projectId || result?.project_id || '').trim();
+      const rev = String(result?.rev || 'rev1').trim() || 'rev1';
+      if (pid) ensureCadFabricProjectOwnerRecord(ownerKey, pid, req.body || {}, rev);
       res.json(result);
     } catch (err) {
       res.status(400).json({
@@ -1301,6 +1476,7 @@ export function registerCadFabricV2Routes(app: Express): void {
 
   app.post('/api/cadfabric/v2/generate/image-to-bim', async (req: Request, res: Response) => {
     try {
+      const ownerKey = resolveProjectOwnerKey(req, res, { createGuestIfMissing: true })!;
       const mode = String(req.body?.mode || 'facade').toLowerCase();
       const cmd = mode === 'floorplan' ? 'multimodal_floorplan_image_to_bim' : 'multimodal_facade_image_to_bim';
       const safeImagePath = resolveSafeHttpImagePath(req.body?.image_path);
@@ -1309,6 +1485,9 @@ export function registerCadFabricV2Routes(app: Express): void {
         image_path: safeImagePath,
         projects_root: getRuntimeProjectsRootDir(),
       });
+      const pid = String(result?.projectId || result?.project_id || '').trim();
+      const rev = String(result?.rev || 'rev1').trim() || 'rev1';
+      if (pid) ensureCadFabricProjectOwnerRecord(ownerKey, pid, req.body || {}, rev);
       res.json(result);
     } catch (err) {
       res.status(400).json({
@@ -1320,7 +1499,12 @@ export function registerCadFabricV2Routes(app: Express): void {
 
   app.post('/api/cadfabric/v2/generate/text-to-3d', async (req: Request, res: Response) => {
     try {
+      const ownerKey = resolveProjectOwnerKey(req, res);
       const projectId = String(req.body?.projectId || '').trim();
+      if (projectId && !projectRepo.canAccessCadFabricProject(projectId, ownerKey)) {
+        res.status(403).json({ ok: false, error: 'Bạn không có quyền ghi vào dự án này.' });
+        return;
+      }
       const projectDir = projectId ? resolveProjectDir(projectId) : undefined;
       const result = await cadfabricRpc.call('multimodal_text_to_3d_brep', {
         ...(req.body || {}),
@@ -1339,7 +1523,12 @@ export function registerCadFabricV2Routes(app: Express): void {
 
   app.post('/api/cadfabric/v2/generate/image-to-3d', async (req: Request, res: Response) => {
     try {
+      const ownerKey = resolveProjectOwnerKey(req, res);
       const projectId = String(req.body?.projectId || '').trim();
+      if (projectId && !projectRepo.canAccessCadFabricProject(projectId, ownerKey)) {
+        res.status(403).json({ ok: false, error: 'Bạn không có quyền ghi vào dự án này.' });
+        return;
+      }
       const projectDir = projectId ? resolveProjectDir(projectId) : undefined;
       const safeImagePath = resolveSafeHttpImagePath(req.body?.image_path);
       const result = await cadfabricRpc.call('multimodal_image_to_3d_asset', {
@@ -1680,11 +1869,27 @@ export function registerCadFabricV2Routes(app: Express): void {
     }
   });
 
+  const canAccessAsyncJob = (req: Request, res: Response, job: any): boolean => {
+    if (!job) return false;
+    if (isAdminRequest(req)) return true;
+    const ownerKey = resolveProjectOwnerKey(req, res);
+    const pid = job.projectId || job.result?.projectId;
+    if (pid && projectRepo.canAccessCadFabricProject(pid, ownerKey)) return true;
+    if (job.ownerKey) {
+      return Boolean(ownerKey && job.ownerKey === ownerKey);
+    }
+    return !pid || projectRepo.canAccessCadFabricProject(pid, ownerKey);
+  };
+
   app.get('/api/cadfabric/v2/jobs/:jobId', (req: Request, res: Response) => {
     const jobId = String(req.params.jobId || '').trim();
     const job = cadfabricRpc.getJob(jobId);
     if (!job) {
       res.status(404).json({ ok: false, error: 'Không tìm thấy tiến trình jobId.' });
+      return;
+    }
+    if (!canAccessAsyncJob(req, res, job)) {
+      res.status(403).json({ ok: false, error: 'Bạn không có quyền truy cập tiến trình này.' });
       return;
     }
     const pid = job.projectId || job.result?.projectId;
@@ -1711,6 +1916,10 @@ export function registerCadFabricV2Routes(app: Express): void {
       res.status(404).json({ ok: false, error: 'Không tìm thấy tiến trình jobId.' });
       return;
     }
+    if (!canAccessAsyncJob(req, res, job)) {
+      res.status(403).json({ ok: false, error: 'Bạn không có quyền theo dõi tiến trình này.' });
+      return;
+    }
 
     res.setHeader('Content-Type', 'text/event-stream');
     res.setHeader('Cache-Control', 'no-cache');
@@ -1719,11 +1928,43 @@ export function registerCadFabricV2Routes(app: Express): void {
     req.setTimeout(0);
     res.setTimeout(0);
 
+    let closed = false;
+    let heartbeat: ReturnType<typeof setInterval> | null = null;
+    let unsub: (() => void) | null = null;
+
+    const cleanupStream = () => {
+      if (closed) return;
+      closed = true;
+      if (heartbeat) {
+        clearInterval(heartbeat);
+        heartbeat = null;
+      }
+      unsub?.();
+      unsub = null;
+    };
+
     const sendEv = (payload: any) => {
-      res.write(`data: ${JSON.stringify(payload)}\n\n`);
+      if (closed || res.writableEnded) return;
+      try {
+        res.write(`data: ${JSON.stringify(payload)}\n\n`);
+      } catch {
+        cleanupStream();
+      }
+    };
+
+    const safeEnd = () => {
+      cleanupStream();
+      if (!res.writableEnded) {
+        try {
+          res.end();
+        } catch {
+          // ignore already-ended stream
+        }
+      }
     };
 
     const emitBundleIfDone = (snap: any) => {
+      if (closed || res.writableEnded) return;
       const pid = snap.projectId || snap.result?.projectId;
       const rev = snap.rev || snap.result?.rev || 'rev1';
       const cleanSnap = sanitizeJobSnap(snap);
@@ -1740,48 +1981,41 @@ export function registerCadFabricV2Routes(app: Express): void {
           sovereignJob,
           bundle,
         });
-        res.end();
+        safeEnd();
       } else if (snap.status === 'done') {
         sendEv({ ...cleanSnap, done: true, aiSynthesis: sanitizePublicAiSynthesis(snap.result?.aiSynthesis) });
-        res.end();
+        safeEnd();
       } else if (snap.status === 'error') {
-        sendEv({ ...snap, done: true });
-        res.end();
+        sendEv({ ...cleanSnap, done: true });
+        safeEnd();
       } else {
-        sendEv({ ...snap, done: false });
+        sendEv({ ...cleanSnap, done: false });
       }
     };
 
     emitBundleIfDone(job);
-    if (job.status !== 'running') return;
+    if (job.status !== 'running' || closed) return;
 
-    let closed = false;
-    const heartbeat = setInterval(() => {
-      if (closed) return;
-      const live = cadfabricRpc.getJob(jobId);
-      if (!live) {
+    heartbeat = setInterval(() => {
+      if (closed || res.writableEnded) {
         cleanupStream();
         return;
       }
+      const live = cadfabricRpc.getJob(jobId);
+      if (!live) {
+        safeEnd();
+        return;
+      }
       if (live.status === 'running') {
-        sendEv({ ...live, done: false });
+        sendEv({ ...sanitizeJobSnap(live), done: false });
       } else {
         emitBundleIfDone(live);
-        cleanupStream();
       }
     }, 2000);
 
-    let unsub: (() => void) | null = null;
-    const cleanupStream = () => {
-      if (closed) return;
-      closed = true;
-      clearInterval(heartbeat);
-      unsub?.();
-    };
-
     unsub = cadfabricRpc.subscribeJob(jobId, (snap) => {
+      if (closed || res.writableEnded) return;
       emitBundleIfDone(snap);
-      if (snap.status !== 'running') cleanupStream();
     });
     req.on('close', cleanupStream);
   });
@@ -1934,8 +2168,13 @@ export function registerCadFabricV2Routes(app: Express): void {
     try {
       const rev = String(req.query?.rev || 'rev1').trim();
       const status = await cadfabricRpc.call('dossier_sovereign_status', { project_dir: projectDir, rev }, { timeoutMs: 30000 });
+      const safeStatus = status && typeof status === 'object' ? { ...status } : status;
+      if (safeStatus && typeof safeStatus === 'object') {
+        delete (safeStatus as any).project_dir;
+        delete (safeStatus as any).projectDir;
+      }
       const bundle = buildCadFabricPresentationBundle(projectId, rev);
-      res.json({ ok: true, status, bundle });
+      res.json({ ok: true, status: safeStatus, bundle });
     } catch (err) {
       res.status(400).json({
         ok: false,

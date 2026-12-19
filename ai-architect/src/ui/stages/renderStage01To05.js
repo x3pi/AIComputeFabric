@@ -9,6 +9,7 @@ import {
   EXTERIOR_OPTIONS,
   HOLOGRAPHIC_MODELS,
 } from '../../data/stagesData.js';
+import { INTERIOR_ROOMS } from '../../data/workflowStages.js';
 import { CREDIT_POLICY_CONFIG } from '../../services/platformServices.js';
 import { STUDIO_PARTS } from '../../studio/materialLibrary.js';
 import { hasExisting3DModel } from '../../state/store.js';
@@ -260,38 +261,142 @@ export function renderStage01(state, _budget, options = {}) {
     HOUSE_TEMPLATES.find((t) => t.id === resolvedHouseTypeId) || HOUSE_TEMPLATES[0];
   const activeHolo =
     HOLOGRAPHIC_MODELS.find((m) => m.id === req.holoModelId) || HOLOGRAPHIC_MODELS[0];
-  const repImageSrc = activeHouseTpl?.image || activeHolo.src;
-  const houseLabel = flow.detectedHouseTypeLabel || activeHouseTpl?.name || activeHolo.label;
+  const track = state.workflowTrack || {};
+  const conceptPhase = track.conceptPhase === 'interior' ? 'interior' : 'exterior';
+  const activeRoomId = track.conceptRoomId || 'living';
+  const uploadedMeta = Array.isArray(state.exterior?.uploadedReferenceMeta) ? state.exterior.uploadedReferenceMeta : [];
+  const hasCustomPhoto =
+    state.selectedDesignTemplate?.source === 'custom-upload' ||
+    state.exterior?.source === 'custom-upload' ||
+    uploadedMeta.length > 0;
+  const customImgSrc =
+    (hasCustomPhoto && (state.exterior?.previewImageUrl || state.selectedDesignTemplate?.referenceImageUrl || state.selectedDesignTemplate?.image)) ||
+    null;
+
+  // Resolve real Exterior vs Interior (per-room) visual + Before/After original
+  const interiorRoomMap = {
+    living: INTERIOR_ROOMS[0],
+    kitchen: INTERIOR_ROOMS[1],
+    bedroom: INTERIOR_ROOMS[2],
+    bathroom: INTERIOR_ROOMS[2],
+  };
+  const interiorRoomLabels = {
+    living: 'Phòng khách',
+    kitchen: 'Bếp & Phòng ăn',
+    bedroom: 'Phòng ngủ Master',
+    bathroom: 'Phòng tắm & WC',
+  };
+  const matchedInteriorRoom = interiorRoomMap[activeRoomId] || INTERIOR_ROOMS[0];
+  const conceptPreviews = track.conceptPreviews || {};
+  const exteriorEditedSrc = conceptPreviews.exterior || null;
+  const interiorEditedSrc = conceptPreviews.interior?.[activeRoomId] || null;
+  const originalSrc =
+    conceptPhase === 'interior'
+      ? conceptPreviews.interiorOriginal?.[activeRoomId] || matchedInteriorRoom?.image || customImgSrc || activeHouseTpl?.image
+      : conceptPreviews.exteriorOriginal || customImgSrc || activeHouseTpl?.image || activeHolo.src;
+  const repImageSrc =
+    conceptPhase === 'interior'
+      ? interiorEditedSrc || matchedInteriorRoom?.image || customImgSrc || activeHouseTpl?.image || activeHolo.src
+      : exteriorEditedSrc || customImgSrc || activeHouseTpl?.image || activeHolo.src;
+  const canCompareBeforeAfter = Boolean(
+    originalSrc && repImageSrc && originalSrc !== repImageSrc
+  );
+  const compareMode = Boolean(track.conceptCompareMode && canCompareBeforeAfter);
+  const phaseVersions = (Array.isArray(track.conceptVersions) ? track.conceptVersions : []).filter(
+    (v) => v && v.phase === conceptPhase && (conceptPhase === 'exterior' || !v.roomId || v.roomId === activeRoomId)
+  );
+
+  const houseLabel =
+    conceptPhase === 'interior'
+      ? `${interiorRoomLabels[activeRoomId] || 'Nội thất'} · ${state.interior?.toneLabel || state.interior?.style || req.style || 'Hiện đại'}`
+      : hasCustomPhoto
+      ? (state.projectTitle || 'Ý tưởng theo ảnh tham khảo')
+      : (flow.detectedHouseTypeLabel || activeHouseTpl?.name || activeHolo.label);
   const introKey = flow.introKey || 1;
   const settled = Boolean(options.settled);
   const specMeta = buildUnboxedSpecMeta(req, flow);
+  const appliedChanges = Array.isArray(track.lastAppliedChanges) ? track.lastAppliedChanges : [];
+  const quickMaterialPrompts =
+    conceptPhase === 'interior'
+      ? [
+          'Nội thất Japandi gỗ sồi sáng, sofa linen kem',
+          'Đổi sang gỗ óc chó Luxury, đá Marble trắng',
+          'Phong cách Indochine ấm cúng, ánh sáng 3000K',
+          'Thêm đảo bếp đá Travertine hiện đại',
+        ]
+      : [
+          'Đổi mặt tiền ốp đá Travertine + lam gỗ ấm',
+          'Đổi sang Mái Nhật ngói xanh than, phong cách nhiệt đới',
+          'Tông sơn kem ấm, cửa vòm bo cong mềm mại',
+          'Đổi mặt tiền bê tông trần tối giản + kính khổ lớn',
+        ];
+  const kickerText =
+    conceptPhase === 'interior'
+      ? `Chặng 01 · Tư vấn Nội thất (LLM) · ${escapeHtml(interiorRoomLabels[activeRoomId] || 'Không gian chính')}`
+      : hasCustomPhoto
+      ? `Chặng 01 · Ảnh ý tưởng người dùng · ${escapeHtml(req.style || 'Tùy biến LLM')}`
+      : `Chặng 01 · Ý tưởng Ngoại thất · ${escapeHtml(activeHouseTpl?.style || 'AI Architect')}`;
 
   return `
     <div
-      class="s1-cinema-stage has-2d-filmstrip ${settled ? 'is-settled' : 'is-entering'}"
+      class="s1-cinema-stage ${hasCustomPhoto || conceptPhase === 'interior' ? '' : 'has-2d-filmstrip'} ${settled ? 'is-settled' : 'is-entering'}"
       data-s1-cinema-stage
       data-s1-intro-key="${introKey}"
-      data-s1-mode="representative"
+      data-s1-mode="${conceptPhase === 'interior' ? 'interior-concept' : hasCustomPhoto ? 'custom-photo' : 'representative'}"
     >
       <!-- Layer 1: Soft Environmental Ambient Light -->
       <div class="s1-depth-ambient" aria-hidden="true"></div>
 
-      <!-- Minimal Unboxed Architectural Readout (No forms, no pills, no editors) -->
+      <!-- Focused Concept Studio Header -->
       <div class="s1-cinema-header">
         <div class="s1-cinema-caption">
-          <div class="s1-cinema-kicker">Phân loại kiểu nhà · ${escapeHtml(activeHouseTpl?.style || 'AI Architect')}</div>
+          <div class="s1-cinema-kicker">${kickerText}</div>
           <h3 class="s1-cinema-title">${escapeHtml(houseLabel)}</h3>
           ${
-            specMeta.length > 0
+            appliedChanges.length > 0
+              ? `<div class="s1-cinema-meta">${appliedChanges
+                  .slice(-3)
+                  .map((p) => `<span class="s1-cinema-meta-accent">✓ ${escapeHtml(p)}</span>`)
+                  .join('<span aria-hidden="true">·</span>')}</div>`
+              : specMeta.length > 0
               ? `<div class="s1-cinema-meta">${specMeta
                   .map((p) => `<span>${escapeHtml(p)}</span>`)
                   .join('<span aria-hidden="true">·</span>')}</div>`
-              : `<div class="s1-cinema-meta"><span>Chọn loại hình nhà hoặc mô tả yêu cầu trong khung chat để bắt đầu</span></div>`
+              : `<div class="s1-cinema-meta"><span>Nhắn LLM đổi chất liệu, kiểu dáng, màu sắc hoặc nạp trực tiếp bản vẽ 2D ở thanh trên</span></div>`
           }
+        </div>
+        <div class="s1-cinema-actions">
+          ${
+            canCompareBeforeAfter
+              ? `<button type="button" class="s1-cinema-ghost-btn ${compareMode ? 'is-active' : ''}" data-chat-action="track-toggle-concept-compare">${compareMode ? '✓ Đang so sánh Trước/Sau' : '⇄ So sánh Trước/Sau'}</button>`
+              : ''
+          }
+          ${
+            conceptPhase === 'exterior'
+              ? `<button type="button" class="s1-cinema-ghost-btn" data-chat-action="track-switch-interior">Tư vấn Nội thất →</button>`
+              : `<button type="button" class="s1-cinema-ghost-btn" data-chat-action="track-switch-exterior">← Chỉnh Ngoại thất</button>`
+          }
+          <button type="button" class="s1-cinema-ghost-btn" data-chat-action="track-open-2d">Bản vẽ 2D &amp; Mặt cắt</button>
+          <button type="button" class="btn-champagne-sm" data-chat-action="track-build-3d-direct">Dựng 3D &amp; Hồ sơ →</button>
         </div>
       </div>
 
-      <!-- 2.5D Depth Camera Stack (AAA Showcase Reveal + Subtle Pointer Parallax) -->
+      <!-- 2.5D Depth Camera Stack (or Side-by-Side Before/After Concept Material Comparison) -->
+      ${
+        compareMode
+          ? `
+        <div class="concept-compare-grid">
+          <figure class="concept-compare-pane">
+            <span class="concept-compare-badge">Ảnh gốc</span>
+            <img src="${originalSrc}" alt="Ảnh ý tưởng gốc" />
+          </figure>
+          <figure class="concept-compare-pane is-after">
+            <span class="concept-compare-badge is-gold">Sau tinh chỉnh LLM</span>
+            <img src="${repImageSrc}" alt="${escapeHtml(houseLabel)}" />
+          </figure>
+        </div>
+      `
+          : `
       <div class="s1-cinema-camera">
         <!-- Layer 2: Perspective Pedestal + Fine Architectural Grid Lines -->
         <div class="s1-depth-pedestal" aria-hidden="true">
@@ -305,20 +410,74 @@ export function renderStage01(state, _budget, options = {}) {
         <!-- Layer 3: Ground Contact Shadow (Anchors Foundation Firmly to Base) -->
         <div class="s1-depth-shadow" aria-hidden="true"></div>
 
-        <!-- Layer 4 & 5: Original House Classification PNG + Thin Scan Sheen -->
+        <!-- Layer 4 & 5: User Reference Photo, LLM-Edited Concept, or Interior Room Visual -->
         <div class="s1-depth-house-wrap">
           <img
             src="${repImageSrc}"
             alt="${escapeHtml(houseLabel)}"
-            class="s1-cinema-house-img"
+            class="s1-cinema-house-img ${conceptPhase === 'interior' ? 'is-interior-frame' : ''}"
             data-autofit-model
           />
           <div class="s1-depth-scan-beam" aria-hidden="true"></div>
         </div>
+      </div>`
+      }
+
+      <!-- 1-Click LLM Material/Style Prompt Strip + Concept Version Switcher -->
+      <div class="concept-llm-dock">
+        <div class="concept-quick-prompts" role="group" aria-label="Gợi ý đổi chất liệu và kiểu dáng bằng prompt">
+          <span class="concept-dock-lbl">✨ Đổi nhanh bằng LLM:</span>
+          ${quickMaterialPrompts
+            .map(
+              (qp) => `
+              <button
+                type="button"
+                class="concept-prompt-chip"
+                data-chat-action="concept-quick-reply"
+                data-value="${escapeHtml(qp)}"
+              >${escapeHtml(qp)}</button>
+            `
+            )
+            .join('')}
+        </div>
+        ${
+          phaseVersions.length > 0
+            ? `
+          <div class="concept-versions-row" role="group" aria-label="Lịch sử phương án concept">
+            <span class="concept-dock-lbl">Phiên bản:</span>
+            ${phaseVersions
+              .map(
+                (ver, idx) => `
+                <button
+                  type="button"
+                  class="concept-ver-pill ${ver.imageUrl && ver.imageUrl === repImageSrc ? 'is-active' : ''}"
+                  data-chat-action="track-pick-concept-version"
+                  data-value="${escapeHtml(ver.id)}"
+                  title="${escapeHtml(ver.prompt || ver.summary || `v${idx + 1}`)}"
+                >v${idx + 1} · ${escapeHtml(String(ver.summary || 'Phương án').slice(0, 26))}</button>
+              `
+              )
+              .join('')}
+          </div>
+        `
+            : ''
+        }
       </div>
 
-      <!-- Original Web 10 House-Type Classification Image Selector -->
+      ${
+        hasCustomPhoto || conceptPhase === 'interior'
+          ? ''
+          : `<!-- Built-in House-Type Quick Selector (shown only before custom photo upload) -->
       <div class="s1-2d-filmstrip" role="listbox" aria-label="Phân loại kiểu nhà">
+        <button
+          type="button"
+          class="s1-2d-card s1-2d-upload-card"
+          data-chat-action="track-upload-ref-image"
+          title="Tải ảnh ý tưởng ngoại thất / nội thất"
+        >
+          <span class="s1-2d-upload-ico">${ICONS.uploadImage}</span>
+          <span>Tải ảnh ý tưởng</span>
+        </button>
         ${HOUSE_TEMPLATES.map((ht) => {
           const isSelected = activeHouseTpl && ht.id === activeHouseTpl.id;
           return `
@@ -346,7 +505,8 @@ export function renderStage01(state, _budget, options = {}) {
             </button>
           `;
         }).join('')}
-      </div>
+      </div>`
+      }
     </div>
   `;
 }
@@ -381,14 +541,17 @@ export function renderStage02(state, budget) {
           <div class="stage-card-head">
             <div>
               <span class="stage-kicker">
-                ${isCustom ? 'Phối cảnh ngoại thất 2D · Ý tưởng riêng (Demo Mode)' : 'Phối cảnh ngoại thất 2D · Mẫu thiết kế đã bóc tách 11 nhóm'}
+                ${isCustom ? 'Phối cảnh ý tưởng 2D · Tùy biến bằng LLM' : 'Phối cảnh ý tưởng 2D · Sẵn sàng dựng 3D & Hồ sơ'}
               </span>
               <h3 class="stage-card-title">${escapeHtml(titleLabel)}</h3>
             </div>
             <div class="ws-inline-actions">
               <span class="stage-pill-badge">${req.landWidth} × ${req.landLength}m · ${req.floors} tầng · ${escapeHtml(req.style)}</span>
-              <button type="button" class="mini-ghost-btn" data-chat-action="s1-rechoose-template">
-                Đổi mẫu / Tùy biến
+              <button type="button" class="mini-ghost-btn" data-chat-action="track-switch-interior">
+                Tư vấn Nội thất
+              </button>
+              <button type="button" class="mini-ghost-btn" data-chat-action="track-open-2d">
+                Bản vẽ 2D &amp; Mặt cắt
               </button>
             </div>
           </div>
@@ -415,20 +578,12 @@ export function renderStage02(state, budget) {
 
           <div class="stage-02-2d-footer">
             ${(() => {
-              const hasUploadedRefs = Boolean((state.exterior?.uploadedReferenceMeta || []).length > 0 || ext.source === 'custom-upload');
-              const waiting2DConsult = hasUploadedRefs && !hasBuilt3D && !state.feasibilityGate?.approved;
               const hintText = hasBuilt3D
-                ? 'Mô hình ngoại thất 3D của phương án này đã được dựng sẵn. Bạn có thể xem lại ảnh 2D tham chiếu hoặc quay lại mô hình 3D tương tác (miễn phí).'
-                : waiting2DConsult
-                ? 'Kiến trúc sư Tư vấn 2D đang phân tích ảnh tham khảo & đề xuất mặt bằng 2D hợp lý bên khung chat trái. Hãy trao đổi và chốt phương án 2D trước khi dựng 3D.'
-                : 'Bạn có thể nhập chỉnh sửa màu sắc, vật liệu trong khung chat bên trái hoặc dựng mô hình 3D tương tác theo đúng mẫu đã chọn.';
+                ? 'Mô hình 3D của phương án này đã được dựng sẵn. Bạn có thể xem lại ảnh ý tưởng hoặc mở mô hình 3D tương tác (miễn phí).'
+                : 'Nhập prompt bên khung chat trái để đổi chất liệu, màu sơn, kiểu mái hoặc bấm dựng mô hình 3D đầy đủ ngay.';
               const actionBtn = hasBuilt3D
                 ? '<button type="button" class="btn-champagne-primary" data-chat-action="s2-open-existing-3d">Xem mô hình 3D →</button>'
-                : waiting2DConsult
-                ? (state.feasibilityGate?.consultationActive
-                    ? '<span class="pill-info" style="font-size:12px;padding:6px 12px;border-radius:999px;background:rgba(212,175,55,0.14);color:#f3d27a;border:1px solid rgba(212,175,55,0.35);">Đang chờ bạn chốt phương án 2D bên khung chat ←</span>'
-                    : '<button type="button" class="btn-champagne-primary" data-chat-action="s2-start-3d">Chốt phương án 2D &amp; Dựng 3D →</button>')
-                : `<button type="button" class="btn-champagne-primary" data-chat-action="s2-start-3d">Bắt đầu dựng 3D (${CREDIT_POLICY_CONFIG.stage2Build3DCostCredits} credit) →</button>`;
+                : `<button type="button" class="btn-champagne-primary" data-chat-action="track-build-3d-direct">Dựng mô hình 3D đầy đủ (${CREDIT_POLICY_CONFIG.stage2Build3DCostCredits} credit) →</button>`;
               return `
                 <div class="stage-02-2d-hint">
                   ${ICONS.sparkles}
@@ -1085,9 +1240,54 @@ export function renderStage03(state, budget) {
 }
 
 /**
- * STAGE 04 — Thiết kế mặt bằng 2D (Interactive SVG CAD Floorplan with drag & resize)
+ * STAGE 04 — Bản vẽ 2D & Mặt cắt kỹ thuật (Interactive SVG CAD Floorplan + Inline Technical Section A-A)
  */
-export function renderStage04() {
+export function renderStage04(state = null) {
+  const track = state?.workflowTrack || {};
+  const showSection = track.drawing2DViewTab === 'section';
+  const sectionUrl = track.section2dDataUrl || state?.feasibilityGate?.section2dDataUrl || null;
+  const req = state?.requirements || {};
+  const srcName = track.drawing2DSource?.fileName || null;
+
+  if (showSection) {
+    return `
+      <div class="s4-section-inline-shell">
+        <div class="s4-section-inline-head">
+          <div>
+            <span class="stage-kicker">Chặng 02 · Bản vẽ kỹ thuật 2D</span>
+            <h3 class="stage-card-title">Mặt cắt kỹ thuật dọc A-A${srcName ? ` · Nạp từ ${escapeHtml(srcName)}` : ''}</h3>
+            <p class="s4-section-inline-sub">
+              Quy mô ${req.landWidth || 5} × ${req.landLength || 16}m · ${req.floors || 2} tầng · Hệ mái: ${escapeHtml(state?.exterior?.roofType || 'Mái bằng hiện đại')}
+            </p>
+          </div>
+          <div class="s4-section-inline-actions">
+            <button type="button" class="mini-ghost-btn" data-chat-action="track-2d-subtab" data-value="floorplan">← Quay lại Mặt bằng 2D</button>
+            <button type="button" class="mini-ghost-btn" data-chat-action="track-consult-2d-section">✂️ Cập nhật Mặt cắt A-A</button>
+            <button type="button" class="btn-champagne-sm" data-chat-action="track-export-full-docs">Xuất 3D &amp; Đủ hồ sơ →</button>
+          </div>
+        </div>
+        ${
+          sectionUrl
+            ? `
+          <div class="s4-section-inline-frame">
+            <img src="${sectionUrl}" alt="Bản vẽ Mặt cắt kỹ thuật A-A" />
+          </div>
+        `
+            : `
+          <div class="s4-section-empty-box">
+            <p>Chưa khởi tạo ảnh Mặt cắt kỹ thuật A-A cho phương án hiện tại.</p>
+            <div class="s4-section-empty-actions">
+              <button type="button" class="btn-champagne-sm" data-chat-action="track-consult-2d-section">✂️ Tạo Mặt bằng 2D &amp; Mặt cắt A-A bằng LLM</button>
+              <button type="button" class="mini-ghost-btn" data-chat-action="track-upload-2d">📐 Nạp bản vẽ 2D (DXF / PDF / Ảnh)</button>
+            </div>
+          </div>
+        `
+        }
+      </div>
+      <div id="stage4-floorplan-studio" class="s4-studio-host" hidden></div>
+    `;
+  }
+
   return `<div id="stage4-floorplan-studio" class="s4-studio-host"></div>`;
 }
 
@@ -1301,6 +1501,31 @@ export function renderStage05(state) {
           }
         </div>
 
+        ${
+          state.cadfabric?.active && state.cadfabric?.projectId
+            ? `
+          <div class="bim-cad-studio-card" id="s5-vn-parametric-kit" style="margin-top:12px;">
+            <div class="bim-cad-studio-head">
+              <div>
+                <span class="stage-kicker">Bộ kiện Tham số Việt Nam · Warm Cycles · Kiểm chuẩn S1–S8</span>
+                <h4 style="margin:2px 0 0;">Tạo nhanh cấu kiện kiến trúc &amp; Kiểm chuẩn công năng</h4>
+              </div>
+              <button type="button" class="mini-ghost-btn" data-s5-fast-render title="Render nhanh từ Warm Blender OPTIX daemon">
+                ⚡ Fast-Render Cycles
+              </button>
+            </div>
+            <div class="bim-cad-input-row" style="flex-wrap:wrap;gap:8px;margin-top:8px;">
+              <button type="button" class="glass-chip" data-s5-vn-kit="louver">🪵 Thêm Lam chắn nắng</button>
+              <button type="button" class="glass-chip" data-s5-vn-kit="roof">🏠 Mái Nhật / Thái tham số</button>
+              <button type="button" class="glass-chip" data-s5-vn-kit="gate">🚪 Cổng &amp; Hàng rào VN</button>
+              <button type="button" class="glass-chip" data-s5-vn-kit="kitchen">🍳 Tủ bếp &amp; Đảo bếp</button>
+              <button type="button" class="btn-champagne-sm" data-s5-sanity-audit>✓ Kiểm chuẩn S1–S8 &amp; Tự sửa</button>
+            </div>
+          </div>
+        `
+            : ''
+        }
+
         <div class="ai-inline-note">
           ${ICONS.sparkles}
           <p>${escapeHtml(activeGroup.aiNote)}</p>
@@ -1321,7 +1546,7 @@ export function renderStage05(state) {
               ? [{ title: 'Ortho 3D Plan', img: glt.planOrthoTopdownThumbUrl || glt.planOrthoTopdownUrl, url: glt.planOrthoTopdownUrl }]
               : []),
             { title: '1. CAD 4-Panel ANSI31', img: glt?.blueprint4PanelThumbUrl || glt?.blueprint4PanelUrl, url: glt?.blueprint4PanelUrl },
-            { title: '2. Nano Banana 4-Tile', img: glt?.nanoBanana4TileThumbUrl || glt?.nanoBanana4TileUrl, url: glt?.nanoBanana4TileUrl },
+            { title: '2. AI Multi-View 4-Tile Reference', img: glt?.nanoBanana4TileThumbUrl || glt?.nanoBanana4TileUrl, url: glt?.nanoBanana4TileUrl },
             { title: '3. Cycles OPTIX 6-Cam', img: glt?.showcase6CamThumbUrl || glt?.showcase6CamUrl, url: glt?.showcase6CamUrl },
             { title: '4. Mặt cắt BMesh A-A', img: glt?.sectionAACutawayThumbUrl || glt?.sectionAACutawayUrl, url: glt?.sectionAACutawayUrl },
             { title: '5. So sánh Ảnh gốc ↔ Render', img: glt?.beforeVsAfterMatrixThumbUrl || glt?.beforeVsAfterMatrixUrl, url: glt?.beforeVsAfterMatrixUrl },
@@ -1405,7 +1630,7 @@ export function renderStage05(state) {
                 </button>
                 <label style="display:inline-flex;align-items:center;gap:6px;font-size:12px;opacity:.88;cursor:pointer;">
                   <input type="checkbox" id="s5-gauntlet-force-refs" ${gltBusy ? 'disabled' : ''} />
-                  <span>Tạo lại ảnh Nano Banana mới</span>
+                  <span>Tạo lại bộ ảnh tham chiếu đa góc mới</span>
                 </label>
                 ${
                   glt?.blueprint4PanelDxfUrl

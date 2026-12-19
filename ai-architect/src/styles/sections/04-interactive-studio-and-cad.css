@@ -870,10 +870,12 @@
 }
 
 .spatial-app.is-workspace.is-design-mode .studio-stage-hud {
-  bottom: 86px;
+  top: 54px;
+  bottom: auto;
 }
 
 .spatial-app.is-workspace.is-design-mode.is-chat-drawer-open .studio-stage-hud {
+  top: auto;
   bottom: 14px;
 }
 
@@ -1370,6 +1372,7 @@
   .spatial-app.is-workspace.is-design-mode .studio-stage-hud,
   .spatial-app.is-workspace.is-design-mode.is-chat-drawer-open .studio-stage-hud {
     position: relative;
+    top: auto;
     left: auto;
     right: auto;
     bottom: auto;

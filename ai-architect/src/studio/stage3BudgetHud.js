@@ -67,7 +67,13 @@ export function computeStage3EngineeringBreakdown(state, budget) {
 
   const roofType = String(ext.roofType || 'Mái bằng hiện đại');
   const roofSlopeFactor = roofType.includes('Thái') ? 1.26 : roofType.includes('Nhật') ? 1.16 : 1.0;
-  const foundType = String(str.foundationType || 'strip');
+  const rawFoundType = String(str.foundationType || 'strip').toLowerCase();
+  const foundType =
+    rawFoundType === 'pile' || rawFoundType === 'coc'
+      ? 'pile'
+      : rawFoundType === 'strip' || rawFoundType === 'bang'
+      ? 'strip'
+      : 'isolated';
   const foundDepthFactor = foundType === 'pile' ? 0.44 : foundType === 'strip' ? 0.35 : 0.27;
   const facadeMat = String(ext.facadeMaterial || 'Đá');
 

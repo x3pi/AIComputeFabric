@@ -1,8 +1,10 @@
 import crypto from 'crypto';
+import fs from 'fs';
 import path from 'path';
 import type { Express, NextFunction, Request, Response } from 'express';
 import {
   appendCookie,
+  ensureCadFabricProjectOwnerRecord,
   resolveProjectOwnerKey,
 } from '../authMiddleware.ts';
 import {
@@ -24,7 +26,7 @@ import {
   resolveProjectDir,
 } from '../cadfabricAdapter.ts';
 import { cadfabricRpc } from '../cadfabricRpc.ts';
-import { SESSION_TTL_MS } from '../config.ts';
+import { IS_PROD, SESSION_TTL_MS } from '../config.ts';
 import type { AccountRecord } from '../types.ts';
 
 export function registerCadFabricLegacyRoutes(app: Express): void {
@@ -105,6 +107,13 @@ export function registerCadFabricLegacyRoutes(app: Express): void {
   });
 
   app.post('/api/cadfabric/presenter-session', (req: Request, res: Response) => {
+    if (IS_PROD && process.env.ALLOW_PRESENTER_SESSION !== '1') {
+      res.status(403).json({
+        ok: false,
+        error: 'Presenter session bị vô hiệu hóa trong môi trường Production.',
+      });
+      return;
+    }
     const projectId = sanitizeProjectId(req.body?.projectId || 'nha-hang-banh-cuon-cao-bang-new');
     const email = 'presenter@cadfabric.local';
     const now = new Date().toISOString();
@@ -150,9 +159,21 @@ export function registerCadFabricLegacyRoutes(app: Express): void {
 
   app.post('/api/cadfabric/import-dxf', async (req: Request, res: Response) => {
     try {
-      const cadPath = String(req.body?.cadPath || req.body?.dxfPath || '').trim();
+      const ownerKey = resolveProjectOwnerKey(req, res, { createGuestIfMissing: true })!;
+      let cadPath = String(req.body?.cadPath || req.body?.dxfPath || '').trim();
+      const dxfContent = typeof req.body?.dxfContent === 'string' ? req.body.dxfContent : '';
+      if (!cadPath && dxfContent.trim()) {
+        const uploadsDir = path.join(getRuntimeProjectsRootDir(), '_dxf_uploads');
+        fs.mkdirSync(uploadsDir, { recursive: true });
+        const safeBase = path
+          .basename(String(req.body?.fileName || 'floorplan.dxf'))
+          .replace(/[^a-zA-Z0-9._-]/g, '_');
+        const safeFile = safeBase.toLowerCase().endsWith('.dxf') ? safeBase : `${safeBase}.dxf`;
+        cadPath = path.join(uploadsDir, `${Date.now().toString(36)}_${safeFile}`);
+        fs.writeFileSync(cadPath, dxfContent, 'utf-8');
+      }
       if (!cadPath) {
-        res.status(400).json({ ok: false, error: 'Thiếu đường dẫn file DXF/DWG.' });
+        res.status(400).json({ ok: false, error: 'Thiếu đường dẫn hoặc nội dung file DXF/DWG.' });
         return;
       }
       const data = await cadfabricRpc.call(
@@ -166,7 +187,13 @@ export function registerCadFabricLegacyRoutes(app: Express): void {
         },
         { timeoutMs: 120000 }
       );
-      res.json(data);
+      const createdPid = String(data?.projectId || data?.project_id || '').trim();
+      const rev = String(data?.rev || req.body?.rev || 'rev1').trim() || 'rev1';
+      if (createdPid) {
+        ensureCadFabricProjectOwnerRecord(ownerKey, createdPid, req.body || {}, rev);
+      }
+      const bundle = createdPid ? buildCadFabricPresentationBundle(createdPid, rev) : null;
+      res.json({ ...data, ...(createdPid ? { projectId: createdPid } : {}), ...(bundle ? { bundle } : {}) });
     } catch (err: any) {
       res.status(500).json({ ok: false, error: String(err?.message || err) });
     }
@@ -183,7 +210,11 @@ export function registerCadFabricLegacyRoutes(app: Express): void {
     try {
       const data = await cadfabricRpc.call(
         'get_decoupled_scene_manifest',
-        { project_dir: projectDir, rev },
+        {
+          project_dir: projectDir,
+          rev,
+          proxy_url_prefix: `/api/cadfabric/projects/${encodeURIComponent(projectId)}/asset?path=`,
+        },
         { timeoutMs: 15000 }
       );
       res.json(data);

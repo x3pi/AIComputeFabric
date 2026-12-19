@@ -76,9 +76,12 @@ export function renderDesigningOverlay(state) {
                 ${escapeHtml(req.style)}
               </span>
             </div>
-            <p style="margin:0;font-size:12px;color:rgba(247,245,240,0.62);">
+            <p style="margin:0 0 14px;font-size:12px;color:rgba(247,245,240,0.62);">
               Sau khi máy chủ hoàn tất hồ sơ thiết kế, trình diễn con trỏ CAD sẽ tự động chạy lại từ đúng dữ liệu thật này.
             </p>
+            <button type="button" class="mini-ghost-btn" data-abort-3d-build>
+              Hủy chờ &amp; quay lại
+            </button>
           </div>
         </div>
 

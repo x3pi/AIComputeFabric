@@ -1,5 +1,6 @@
 import type { Express, Request, Response } from 'express';
 import {
+  ensureAutoSovereignForBuildJob,
   ensureCadFabricProjectOwnerRecord,
   registerAutoSovereignJobMeta,
   resolveProjectOwnerKey,
@@ -76,7 +77,11 @@ export function registerAiArchitectRoutes(app: Express): void {
           {
             rev: String(payload?.rev || 'rev1'),
             step: 'ai_build_3d',
+            ownerKey,
             timeoutMs: 300000,
+            onDone: (doneJob) => {
+              ensureAutoSovereignForBuildJob(doneJob);
+            },
           }
         );
         registerAutoSovereignJobMeta(job.jobId, ownerKey, payload);

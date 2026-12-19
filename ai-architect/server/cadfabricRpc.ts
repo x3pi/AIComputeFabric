@@ -62,6 +62,7 @@ export interface AsyncJobRecord {
   message: string;
   projectId?: string;
   rev?: string;
+  ownerKey?: string;
   result?: any;
   error?: string;
   createdAt: number;
@@ -146,14 +147,28 @@ const HEAVY_CMDS = new Set([
   'sync_all_stages',
   'clash_check',
   'clash_resolve',
-  'interior_rerender',
-  'blender_render',
+  'interior_rerender_shot',
   'render_blueprint_archviz',
   'package_zip',
-  'ai_intake_vision',
   'gauntlet_run_full_pipeline',
-  'gauntlet_render_6cam',
+  'gauntlet_run_photoreal_pass',
+  'gauntlet_build_blueprint_4panel',
   'audit_references',
+  'consult_2d_concept',
+  'audit_construction_readiness',
+  'autofix_handover_blockers',
+  'sovereign_targeted_refine',
+  'export_showcase_video',
+  'export_3d_turntable_video',
+  'apply_project_pricebook',
+  'import_dxf_floorplan',
+  'dossier_build_all',
+  'dossier_run_parallel_agents',
+  'dossier_grade_quality',
+  'dossier_run_sovereign_studio',
+  'dossier_targeted_refine',
+  'dossier_visual_audit',
+  'run_pipeline_qa_loop',
 ]);
 
 function clampInt(raw: string | undefined, fallback: number, min: number, max: number): number {
@@ -796,7 +811,14 @@ class CadFabricRpcClient {
   startAsyncJob(
     cmd: string,
     args: Record<string, any>,
-    meta: { projectId?: string; rev?: string; step?: string; timeoutMs?: number } = {}
+    meta: {
+      projectId?: string;
+      rev?: string;
+      step?: string;
+      ownerKey?: string;
+      timeoutMs?: number;
+      onDone?: (job: AsyncJobRecord) => void;
+    } = {}
   ): AsyncJobRecord {
     const jobId = `job_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
     const now = Date.now();
@@ -812,6 +834,7 @@ class CadFabricRpcClient {
       message: initMsg,
       projectId: meta.projectId,
       rev: meta.rev,
+      ownerKey: meta.ownerKey,
       createdAt: now,
       queueWaitMs: 0,
       elapsedMs: 0,
@@ -891,7 +914,15 @@ class CadFabricRpcClient {
         if (!job.projectId && result?.projectId) {
           job.projectId = String(result.projectId);
         }
-        this.jobEvents.emit(jobId, this.snapshotJob(job));
+        const snap = this.snapshotJob(job);
+        if (typeof meta.onDone === 'function') {
+          try {
+            meta.onDone(snap);
+          } catch {
+            // non-fatal post-completion hook
+          }
+        }
+        this.jobEvents.emit(jobId, snap);
       })
       .catch((err) => {
         const ts = Date.now();

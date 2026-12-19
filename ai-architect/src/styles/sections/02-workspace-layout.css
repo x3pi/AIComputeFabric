@@ -941,3 +941,265 @@
   height: 7px;
 }
 
+/* ---- MODULAR 3-TRACK WORKFLOW RAIL (CONCEPT -> 2D/SECTION -> 3D & DOCS) ---- */
+.ws-flow-tracks {
+  flex: 0 0 auto;
+  padding: 8px 14px 9px;
+  border-bottom: 1px solid rgba(247, 245, 240, 0.14);
+  background: linear-gradient(180deg, rgba(44, 53, 63, 0.72), rgba(34, 41, 50, 0.56));
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+}
+
+.ws-flow-tracks[hidden] {
+  display: none !important;
+}
+
+.ws-flow-tracks-inner {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.ws-track-pills-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+}
+
+.ws-track-connector {
+  color: rgba(244, 217, 174, 0.55);
+  font-size: 13px;
+  font-weight: 600;
+  user-select: none;
+}
+
+.ws-track-pill {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+  padding: 7px 10px;
+  border-radius: 12px;
+  border: 1px solid rgba(247, 245, 240, 0.16);
+  background: rgba(255, 255, 255, 0.045);
+  color: rgba(247, 245, 240, 0.88);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 160ms ease, background 160ms ease, box-shadow 160ms ease;
+}
+
+.ws-track-pill:hover {
+  border-color: rgba(244, 217, 174, 0.48);
+  background: rgba(244, 217, 174, 0.09);
+}
+
+.ws-track-pill.is-active {
+  border-color: rgba(244, 217, 174, 0.72);
+  background: linear-gradient(135deg, rgba(244, 217, 174, 0.17), rgba(212, 175, 55, 0.08));
+  box-shadow: 0 0 0 1px rgba(244, 217, 174, 0.18), 0 6px 18px rgba(10, 14, 20, 0.28);
+}
+
+.ws-track-step {
+  flex: 0 0 auto;
+  width: 24px;
+  height: 24px;
+  border-radius: 8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+  font-weight: 700;
+  background: rgba(247, 245, 240, 0.12);
+  color: #f7f5f0;
+}
+
+.ws-track-pill.is-active .ws-track-step {
+  background: linear-gradient(135deg, #f4d9ae, #d4af68);
+  color: #1c2229;
+}
+
+.ws-track-pill.is-done:not(.is-active) .ws-track-step {
+  background: rgba(52, 211, 153, 0.22);
+  color: #6ee7b7;
+}
+
+.ws-track-copy {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.ws-track-copy strong {
+  font-size: 12px;
+  line-height: 1.25;
+  color: #faf7f0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ws-track-copy span {
+  font-size: 10.5px;
+  line-height: 1.25;
+  color: rgba(247, 245, 240, 0.66);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ws-track-tag {
+  flex: 0 0 auto;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 9.5px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  background: rgba(148, 163, 184, 0.16);
+  color: #cbd5e1;
+  border: 1px solid rgba(247, 245, 240, 0.14);
+}
+
+.ws-track-tag.is-gold {
+  background: rgba(244, 217, 174, 0.18);
+  color: #f4d9ae;
+  border-color: rgba(244, 217, 174, 0.4);
+}
+
+.ws-track-subbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 10px;
+  border-radius: 10px;
+  background: rgba(15, 20, 28, 0.45);
+  border: 1px solid rgba(244, 217, 174, 0.2);
+}
+
+.ws-concept-phase-tabs {
+  display: inline-flex;
+  gap: 4px;
+  padding: 2px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.ws-phase-pill {
+  border: 0;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: transparent;
+  color: rgba(247, 245, 240, 0.74);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.ws-phase-pill.is-active {
+  background: linear-gradient(135deg, #f4d9ae, #d4af68);
+  color: #1c2229;
+}
+
+.ws-mat-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.ws-mat-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(247, 245, 240, 0.12);
+  color: rgba(247, 245, 240, 0.88);
+}
+
+.ws-mat-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.45);
+  flex: 0 0 auto;
+}
+
+.ws-track-2d-info {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 11.5px;
+  color: rgba(247, 245, 240, 0.84);
+  min-width: 0;
+  flex: 1 1 220px;
+}
+
+.ws-track-badge-indep {
+  flex: 0 0 auto;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 700;
+  background: rgba(16, 185, 129, 0.16);
+  color: #6ee7b7;
+  border: 1px solid rgba(16, 185, 129, 0.35);
+}
+
+.ws-track-2d-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.ws-track-mini-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 10px;
+  border-radius: 8px;
+  border: 1px solid rgba(247, 245, 240, 0.2);
+  background: rgba(255, 255, 255, 0.07);
+  color: #f7f5f0;
+  font-size: 11px;
+  font-weight: 600;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.ws-track-mini-btn:hover {
+  border-color: rgba(244, 217, 174, 0.6);
+  background: rgba(244, 217, 174, 0.14);
+}
+
+.ws-track-mini-cta {
+  padding: 5px 11px;
+  border-radius: 8px;
+  border: 1px solid rgba(244, 217, 174, 0.65);
+  background: linear-gradient(135deg, #f4d9ae, #d4af68);
+  color: #1c2229;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+@media (max-width: 1180px) {
+  .ws-track-pills-row {
+    grid-template-columns: 1fr;
+    gap: 5px;
+  }
+  .ws-track-connector {
+    display: none;
+  }
+}
+

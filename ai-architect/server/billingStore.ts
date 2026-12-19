@@ -244,10 +244,28 @@ export function findAccountByIdentifier(identifier: string): AccountRecord | nul
   return null;
 }
 
+const HOLD_TTL_MS = 30 * 60 * 1000;
+
 export function getHeldCreditsTotal(account: AccountRecord): number {
-  return Object.values(account.heldTasks || {})
-    .filter((h) => h.status === 'held')
-    .reduce((sum, h) => sum + Math.max(0, Number(h.credits) || 0), 0);
+  const now = Date.now();
+  let mutated = false;
+  let total = 0;
+  for (const h of Object.values(account.heldTasks || {})) {
+    if (h.status !== 'held') continue;
+    const heldTs = Date.parse(String(h.createdAt || h.updatedAt || ''));
+    if (Number.isFinite(heldTs) && now - heldTs > HOLD_TTL_MS) {
+      h.status = 'released';
+      h.updatedAt = new Date(now).toISOString();
+      mutated = true;
+      continue;
+    }
+    total += Math.max(0, Number(h.credits) || 0);
+  }
+  if (mutated) {
+    account.updatedAt = new Date(now).toISOString();
+    persistLedger();
+  }
+  return total;
 }
 
 export function hasProjectFullPackage(account: AccountRecord, projectId: string): boolean {
@@ -477,7 +495,6 @@ export function applyPaidOrder(
 
     if (order.kind === 'full_package') {
       const pid = sanitizeProjectId(order.projectId);
-      account.fullPackageActive = true;
       account.fullPackageProjects = {
         ...(account.fullPackageProjects || {}),
         [pid]: {

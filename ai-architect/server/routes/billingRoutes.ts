@@ -253,20 +253,6 @@ export function registerBillingRoutes(app: Express): void {
       });
       account.updatedAt = now;
       persistLedger();
-    } else if (account.chargedTasks[taskId]) {
-      const prev = account.chargedTasks[taskId];
-      account.credits += prev.cost;
-      delete account.chargedTasks[taskId];
-      releasedCredits = prev.cost;
-      pushLedgerTx(account, {
-        type: 'refund',
-        amountCredits: prev.cost,
-        balanceAfter: account.credits,
-        taskId,
-        note: `Hoàn ${prev.cost} credit do tác vụ thất bại`,
-      });
-      account.updatedAt = now;
-      persistLedger();
     }
 
     res.json({

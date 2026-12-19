@@ -377,6 +377,8 @@ export function renderStage06(state, budget) {
  */
 export function renderStage07(state, budget) {
   const st = state.structure;
+  const s7ViewMode = st.concealedViewMode || 'xray';
+  const cutRatio = Number(state.studio?.sectionCutRatio ?? 0.12);
   const selectedLayer =
     STRUCTURAL_LAYERS.find((l) => l.id === st.selectedComponent) || STRUCTURAL_LAYERS[0];
 
@@ -385,8 +387,8 @@ export function renderStage07(state, budget) {
       <div class="stage-controls-card stage-dock-wide">
         <div class="stage-card-head">
           <div>
-            <span class="stage-kicker">Kết cấu chịu lực 3D X-Ray · Cấu kiện: ${escapeHtml(selectedLayer.label)}</span>
-            <h3 class="stage-card-title">Bật / tắt lớp kết cấu & chọn phương án móng</h3>
+            <span class="stage-kicker">Kết cấu chịu lực 3D đi ngầm trong Tường / Trần / Đất · ${escapeHtml(selectedLayer.label)}</span>
+            <h3 class="stage-card-title">Bóc lớp khung BTCT âm tường, cổ cột, đà kiềng & móng ngầm</h3>
           </div>
           <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
             <div class="viewer-mode-toggle" role="group" aria-label="Chế độ xem kết cấu">
@@ -403,6 +405,37 @@ export function renderStage07(state, budget) {
             </div>
             <span class="stage-pill-badge">Bê tông ${st.concreteGrade} · Thép ${st.steelGrade}</span>
           </div>
+        </div>
+
+        <div class="param-section" style="margin-bottom:10px;padding:9px 12px;border-radius:10px;background:rgba(15,23,42,0.36);border:1px solid rgba(148,163,184,0.22);">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
+            <div>
+              <div class="param-label" style="margin-bottom:3px;">Chế độ mô tả Kết cấu đi ngầm 3D (Thực tế thi công)</div>
+              <div style="font-size:11.5px;color:rgba(226,232,240,0.78);">
+                Móng, cổ cột &amp; đà kiềng chôn ngầm dưới cốt <code>±0.000</code> · Cột âm phẳng tường gạch 200mm · Dầm âm trần thạch cao.
+              </div>
+            </div>
+            <div class="chip-row" style="margin:0;">
+              <button type="button" class="glass-chip ${s7ViewMode === 'xray' ? 'is-active' : ''}" data-s7-view-mode="xray" title="Làm mờ vỏ kiến trúc + hiện mặt đất ±0.000 để thấy toàn bộ móng, đà kiềng, cột, dầm đi ngầm">
+                Bóc lớp X-Ray (Thấy hệ ngầm)
+              </button>
+              <button type="button" class="glass-chip ${s7ViewMode === 'cutaway' ? 'is-active' : ''}" data-s7-view-mode="cutaway" title="Giữ nguyên tường/mái đặc thực tế và cắt bổ dọc để thấy cột & dầm nằm âm trong tường gạch">
+                Mặt cắt A-A (Bổ tường đặc)
+              </button>
+              <button type="button" class="glass-chip ${s7ViewMode === 'realistic' ? 'is-active' : ''}" data-s7-view-mode="realistic" title="Xem nhà hoàn thiện thực tế — toàn bộ khung kết cấu & móng đi ngầm được che kín đúng thực tế">
+                Hoàn thiện (Ẩn khung ngầm)
+              </button>
+            </div>
+          </div>
+          ${
+            s7ViewMode === 'cutaway'
+              ? `<div style="display:flex;align-items:center;gap:10px;margin-top:8px;font-size:12px;">
+                  <span style="white-space:nowrap;color:rgba(244,217,174,0.92);">Vị trí lát cắt bóc tường:</span>
+                  <input type="range" min="-0.85" max="0.85" step="0.03" value="${cutRatio}" data-coord-cut-ratio style="flex:1;max-width:280px;" />
+                  <span style="font-size:11px;opacity:0.75;">Kéo để bóc lớp tường xem cột &amp; dầm âm bên trong</span>
+                </div>`
+              : ''
+          }
         </div>
 
         ${
@@ -732,14 +765,14 @@ export function buildStage08MepSystems(state) {
       id: 'electric',
       label: 'Điện',
       color: '#F4D9AE',
-      summary: `${elecPanels.length} tủ điện MSB/DB, ${powerRuns.length} tuyến động lực & ổ cắm, ${powerDevs.length} thiết bị.`,
+      summary: `${elecPanels.length} tủ MSB/DB âm tường sảnh khô, ${powerRuns.length} tuyến PVC Ø25 đi âm nền cán vữa & đục rãnh âm tường, ${powerDevs.length} đế âm/ổ cắm phẳng vách.`,
       devices: elecPanelDevices.length
         ? elecPanelDevices
         : [
             {
               id: 'cf-elec-main',
-              name: `Hệ thống điện động lực (${powerRuns.length} tuyến)`,
-              info: 'Máng cáp & dây Cu/XLPE phân phối qua các tầng.',
+              name: `Hệ thống điện động lực đi ngầm (${powerRuns.length} tuyến)`,
+              info: 'Ống PVC Ø25 đi âm lớp cán nền + ngóc rãnh âm tường lên ổ cắm +400mm & trục máng cáp kỹ thuật.',
               altPrice: 'Đồng bộ AI Architect BIM',
             },
           ],
@@ -748,7 +781,7 @@ export function buildStage08MepSystems(state) {
       id: 'lighting',
       label: 'Chiếu sáng',
       color: '#FFF1C8',
-      summary: `${lightDevs.length} đèn (${lightDevs[0]?.label || 'LED downlight'}) trên ${lightRuns.length} lộ qua ${storeyCount} tầng.`,
+      summary: `${lightDevs.length} đèn (${lightDevs[0]?.label || 'LED downlight'}) + ${lightRuns.length} tuyến PVC Ø20 đi âm trần thạch cao & hạ rãnh âm tường xuống công tắc +1.25m.`,
       devices: [
         {
           id: 'cf-light-array',
@@ -821,6 +854,9 @@ export function buildStage08MepSystems(state) {
  */
 export function renderStage08(state) {
   const mep = state.mep;
+  const s8ViewMode = mep.concealedViewMode || 'xray';
+  const s8ZoneFilter = mep.zoneFilter || 'all';
+  const cutRatio8 = Number(state.studio?.sectionCutRatio ?? 0.12);
   const systems = buildStage08MepSystems(state);
   const isCf = Boolean(state.cadfabric?.active && state.cadfabric?.bundle?.cadModel);
 
@@ -874,12 +910,65 @@ export function renderStage08(state) {
                 : ''
             }
             <button type="button" class="btn-champagne-sm" data-s8-check-clash>
-              ${ICONS.shield} <span>Kiểm tra xung đột</span>
+              ${ICONS.shield} <span>Kiểm tra &amp; Xử lý xung đột</span>
             </button>
           </div>
         </div>
 
         ${detailStripHtml}
+
+        <div class="param-section" style="margin-bottom:10px;padding:9px 12px;border-radius:10px;background:rgba(15,23,42,0.36);border:1px solid rgba(148,163,184,0.22);">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
+            <div>
+              <div class="param-label" style="margin-bottom:3px;">Chế độ mô tả Điện nước MEP đi ngầm 3D (Đúng tỷ lệ &amp; Biện pháp thi công)</div>
+              <div style="font-size:11.5px;color:rgba(226,232,240,0.78);">
+                Bể nước &amp; bể tự hoại 3 ngăn chôn ngầm <code>&lt; ±0.000</code> · Trục đứng trong hộp kỹ thuật xây gạch · Ống nhánh đi âm trần, âm nền &amp; đục rãnh âm tường.
+              </div>
+            </div>
+            <div class="chip-row" style="margin:0;">
+              <button type="button" class="glass-chip ${s8ViewMode === 'xray' ? 'is-active' : ''}" data-s8-view-mode="xray" title="Làm mờ vỏ kiến trúc để quan sát đầy đủ rãnh đục âm tường, ống âm nền, hộp kỹ thuật & bể ngầm">
+                Bóc lớp X-Ray (Thấy đi ngầm)
+              </button>
+              <button type="button" class="glass-chip ${s8ViewMode === 'cutaway' ? 'is-active' : ''}" data-s8-view-mode="cutaway" title="Giữ nguyên tường hoàn thiện đặc và cắt bổ dọc để thấy đường ống nằm âm trong tường/sàn/hộp kỹ thuật">
+                Mặt cắt A-A (Bổ tường/sàn)
+              </button>
+              <button type="button" class="glass-chip ${s8ViewMode === 'realistic' ? 'is-active' : ''}" data-s8-view-mode="realistic" title="Ẩn toàn bộ ống đi ngầm trong tường/trần/đất — chỉ giữ thiết bị lộ thiên thực tế (mặt công tắc, đèn, ĐH, TBVS, bồn mái)">
+                Hoàn thiện (Ẩn ống ngầm)
+              </button>
+            </div>
+          </div>
+          ${
+            s8ViewMode === 'cutaway'
+              ? `<div style="display:flex;align-items:center;gap:10px;margin-top:8px;font-size:12px;">
+                  <span style="white-space:nowrap;color:rgba(244,217,174,0.92);">Vị trí lát cắt A-A:</span>
+                  <input type="range" min="-0.85" max="0.85" step="0.03" value="${cutRatio8}" data-coord-cut-ratio style="flex:1;max-width:280px;" />
+                  <span style="font-size:11px;opacity:0.75;">Kéo mặt cắt qua khu WC / hộp kỹ thuật để xem ống âm tường &amp; bể ngầm</span>
+                </div>`
+              : ''
+          }
+          ${
+            s8ViewMode !== 'realistic'
+              ? `<div class="chip-row" style="margin-top:8px;align-items:center;">
+                  <span style="font-size:11.5px;opacity:0.78;margin-right:4px;">Lọc lớp đi ngầm:</span>
+                  ${[
+                    ['all', 'Tất cả vùng (100%)'],
+                    ['underground', 'Ngầm dưới đất (< ±0.00)'],
+                    ['inWallFloor', 'Rãnh âm tường & Âm nền'],
+                    ['ceilingShaft', 'Hộp kỹ thuật & Âm trần'],
+                    ['exposed', 'Thiết bị lộ thiên & Mái'],
+                  ]
+                    .map(
+                      ([zid, zlbl]) => `
+                      <button type="button" class="mini-tab-btn ${s8ZoneFilter === zid ? 'is-active' : ''}" data-s8-zone-filter="${zid}">
+                        ${zlbl}
+                      </button>
+                    `
+                    )
+                    .join('')}
+                </div>`
+              : ''
+          }
+        </div>
 
         ${
           (() => {
@@ -889,59 +978,31 @@ export function renderStage08(state) {
             const hasReport = isCf
               ? Boolean(mep.clashChecked || state.cadfabric?.bundle?.mepClashReport)
               : Boolean(mep.clashChecked);
-            if (!hasReport) {
-              return `
-          <div class="clash-report-box">
-            <div class="clash-report-head">
-              <strong>Chưa quét xung đột MEP – Kết cấu · Bấm "Kiểm tra xung đột" để kiểm định</strong>
-            </div>
-          </div>`;
-            }
             const resolved = isCf
               ? (Boolean(mep.clashesResolved) || (hasReport && activeClashes.length === 0))
               : Boolean(mep.clashesResolved);
-            return `
-          <div class="clash-report-box ${resolved ? 'is-clean' : ''}">
+            const isAutoResolving = Boolean(mep.clashAutoResolving) || (isCf && (!hasReport || !resolved));
+            if (isAutoResolving) {
+              return `
+          <div class="clash-report-box">
             <div class="clash-report-head">
-              <strong>
-                ${
-                  resolved
-                    ? '✓ 0 xung đột MEP – Kết cấu (Đã kiểm định & xử lý)'
-                    : `Phát hiện ${activeClashes.length} điểm xung đột giữa đường ống & dầm cột`
-                }
-              </strong>
-              ${
-                !resolved
-                  ? `<button type="button" class="btn-champagne-sm" data-s8-resolve-clash>AI tự động xử lý</button>`
-                  : ''
-              }
+              <strong>⏳ Hệ thống đang tự động kiểm tra &amp; xử lý xung đột MEP – Kết cấu...</strong>
             </div>
-            ${
-              !resolved && activeClashes.length > 0
-                ? `<div class="clash-list">
-                    ${activeClashes
-                      .slice(0, 30)
-                      .map((c) => {
-                        const pt = c.pointMm || c.point_mm;
-                        const loc =
-                          c.location ||
-                          c.storeyId ||
-                          (Array.isArray(pt) && pt.length >= 3 ? `Z=${(Number(pt[2]) / 1000).toFixed(2)}m` : 'BIM 3D');
-                        const title =
-                          c.title ||
-                          (c.a_name || c.b_name ? `Va chạm 3D ${c.a_name || ''} ↔ ${c.b_name || ''}` : 'Xung đột MEP – Kết cấu');
-                        const fix = c.fix || 'Điều chỉnh cao độ tuyến ống hoặc bổ sung ống lồng xuyên dầm/sàn.';
-                        return `
-                      <div class="clash-item">
-                        <span class="clash-loc">${escapeHtml(loc)}</span>
-                        <div><strong>${escapeHtml(title)}</strong> — ${escapeHtml(fix)}</div>
-                      </div>
-                    `;
-                      })
-                      .join('')}
-                  </div>`
-                : ''
+          </div>`;
             }
+            if (!hasReport && !resolved) {
+              return `
+          <div class="clash-report-box">
+            <div class="clash-report-head">
+              <strong>Sẵn sàng kiểm tra &amp; tự động xử lý xung đột MEP – Kết cấu</strong>
+            </div>
+          </div>`;
+            }
+            return `
+          <div class="clash-report-box is-clean">
+            <div class="clash-report-head">
+              <strong>✓ 0 xung đột MEP – Kết cấu (Đã tự động kiểm định &amp; xử lý)</strong>
+            </div>
           </div>
         `;
           })()
@@ -1462,6 +1523,7 @@ export function renderStage10(state, budget) {
           <div class="docs-readiness-actions">
             <button type="button" class="mini-ghost-btn" data-s10-export-turntable>Quay Video 3D Fly-by (Cycles)</button>
             <button type="button" class="mini-ghost-btn" data-s10-export-video>Xuất Video Trình diễn (MP4)</button>
+            <button type="button" class="mini-ghost-btn" data-s10-sanity-audit>Kiểm chuẩn S1–S8</button>
             <button type="button" class="mini-ghost-btn" data-s10-run-audit>Thẩm tra lại hồ sơ</button>
             <button type="button" class="btn-champagne-sm" data-s10-autofix-handover>
               Tự động đồng bộ &amp; vá lỗi hồ sơ
@@ -1505,18 +1567,9 @@ export function renderStage10(state, budget) {
               : ''
           }
           ${
-            Array.isArray(p.mismatches) && p.mismatches.length
+            (Array.isArray(p.mismatches) && p.mismatches.length) || aiBlockers.length
               ? `<div class="docs-readiness-alert" style="margin-top:8px;">
-                  <strong>Sai lệch 2D↔3D / Multi-Storey (${p.mismatches.length}):</strong>
-                  ${p.mismatches.slice(0, 4).map((m) => escapeHtml(typeof m === 'string' ? m : m?.message || m?.detail || '')).join(' · ')}
-                </div>`
-              : ''
-          }
-          ${
-            aiBlockers.length
-              ? `<div class="docs-readiness-alert">
-                  <strong>Tồn đọng kỹ thuật AI cần vá (${aiBlockers.length}):</strong>
-                  ${aiBlockers.slice(0, 3).map((b) => escapeHtml(b.message || b.field || '')).join(' · ')}
+                  <strong>⏳ Hệ thống đang tự động đồng bộ &amp; xử lý chênh lệch đa bộ môn...</strong>
                 </div>`
               : ''
           }

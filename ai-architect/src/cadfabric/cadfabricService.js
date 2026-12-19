@@ -12,6 +12,7 @@ function cfHeaders(extra = {}) {
 async function jsonRequest(url, options = {}) {
   const res = await fetch(url, {
     cache: 'no-store',
+    credentials: 'same-origin',
     ...options,
     headers: cfHeaders(options.headers),
   });
@@ -88,8 +89,22 @@ export const cadfabricService = {
     });
   },
 
+  consultConcept(payload) {
+    return jsonRequest('/api/cadfabric/v2/concept/consult', {
+      method: 'POST',
+      body: JSON.stringify(payload || {}),
+    });
+  },
+
   consult2DConcept(payload) {
     return jsonRequest('/api/cadfabric/v2/references/consult-2d', {
+      method: 'POST',
+      body: JSON.stringify(payload || {}),
+    });
+  },
+
+  import2DDrawing(payload) {
+    return jsonRequest('/api/cadfabric/v2/import/2d-drawing', {
       method: 'POST',
       body: JSON.stringify(payload || {}),
     });
@@ -275,7 +290,16 @@ export const cadfabricService = {
 
   chatEdit(
     projectId,
-    { rev = 'rev1', message = '', stageId = 2, createRevision = false, targetGuid = null, executionMode = null } = {}
+    {
+      rev = 'rev1',
+      message = '',
+      stageId = 2,
+      createRevision = false,
+      targetGuid = null,
+      selectedPart = null,
+      penAnnotation = null,
+      executionMode = null,
+    } = {}
   ) {
     return jsonRequest(`/api/cadfabric/v2/projects/${encodeURIComponent(projectId)}/chat-edit`, {
       method: 'POST',
@@ -285,6 +309,8 @@ export const cadfabricService = {
         stageId,
         createRevision,
         ...(targetGuid ? { targetGuid } : {}),
+        ...(selectedPart ? { selectedPart } : {}),
+        ...(penAnnotation ? { penAnnotation } : {}),
         ...(executionMode ? { executionMode } : {}),
       }),
     });
@@ -550,5 +576,50 @@ export const cadfabricService = {
       startPollingFallback();
     };
     return cleanup;
+  },
+
+  streamOrPollJob(jobId, handlers = {}) {
+    return this.subscribeJobStream(jobId, handlers);
+  },
+
+  fastRender(projectId, { rev = 'rev1', camera = null, samples = 24, width = 960, height = 540 } = {}) {
+    return jsonRequest(`/api/cadfabric/projects/${encodeURIComponent(projectId)}/fast-render`, {
+      method: 'POST',
+      body: JSON.stringify({ rev, ...(camera ? { camera } : {}), samples, width, height }),
+    });
+  },
+
+  importDxf({ dxfContent, fileName = 'floorplan.dxf', projectId = null, projectTitle = '', rev = 'rev1' } = {}) {
+    return jsonRequest('/api/cadfabric/import-dxf', {
+      method: 'POST',
+      body: JSON.stringify({
+        dxfContent,
+        fileName,
+        ...(projectId ? { projectId } : {}),
+        ...(projectTitle ? { projectTitle } : {}),
+        rev,
+      }),
+    });
+  },
+
+  auditDesignSanity(projectId, { rev = 'rev1', autoRepair = false, rebuildIfc = false } = {}) {
+    return jsonRequest(`/api/cadfabric/v2/projects/${encodeURIComponent(projectId)}/sanity/audit`, {
+      method: 'POST',
+      body: JSON.stringify({ rev, autoRepair, rebuildIfc }),
+    });
+  },
+
+  validateSpatial(projectId, { rev = 'rev1' } = {}) {
+    return jsonRequest(`/api/cadfabric/v2/projects/${encodeURIComponent(projectId)}/spatial/validate`, {
+      method: 'POST',
+      body: JSON.stringify({ rev }),
+    });
+  },
+
+  repairSpatial(projectId, { rev = 'rev1', rebuildIfc = true } = {}) {
+    return jsonRequest(`/api/cadfabric/v2/projects/${encodeURIComponent(projectId)}/spatial/repair`, {
+      method: 'POST',
+      body: JSON.stringify({ rev, rebuildIfc }),
+    });
   },
 };

@@ -22,7 +22,13 @@ function bootstrapAIArchitect() {
     .then(({ initWorkspaceController }) => {
       initWorkspaceController(elements, showcaseController);
     })
-    .catch(() => {});
+    .catch((err) => {
+      console.error('[AI Architect] Không thể tải Workspace Controller:', err);
+      const notice = document.getElementById('chat-notice');
+      if (notice) {
+        notice.textContent = 'Không thể tải giao diện Studio 10 bước. Vui lòng tải lại trang (F5).';
+      }
+    });
 }
 
 bootstrapAIArchitect();

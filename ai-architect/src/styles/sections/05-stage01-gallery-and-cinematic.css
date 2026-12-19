@@ -827,6 +827,11 @@
   }
 }
 
+/* In Stage 01 Concept Studio, .ws-flow-tracks serves as the single unified header (avoid duplicate topbar strip) */
+.spatial-app.is-workspace.is-stage-01:not(.is-top-nav-overlay) .ws-right-topbar {
+  display: none;
+}
+
 /* Remove CAD/BIM view tabs and studio-3D controls in Stage 01 top bar */
 .spatial-app.is-workspace.is-stage-01 .ws-view-tabs,
 .spatial-app.is-workspace.is-stage-01 .ws-right-tools {

@@ -63,6 +63,7 @@ export class OpenBimIfcViewer {
     this.rafId = null;
 
     this.disciplineVisibility = { architecture: true, structure: true, mep: true };
+    this.archXrayEnabled = false;
     this.sectionState = { enabled: false, axis: 'y', ratio: 0.55 };
     this.measureMode = false;
     this.measurePoints = [];
@@ -172,6 +173,9 @@ export class OpenBimIfcViewer {
           <input type="checkbox" data-ob-disc="mep" ${vis.mep ? 'checked' : ''} />
           <span>MEP (${this.counts.mep})</span>
         </label>
+        <button type="button" class="openbim-tool-btn ${this.archXrayEnabled ? 'is-active' : ''}" data-ob-action="toggle-arch-xray" title="Làm mờ tường/vỏ kiến trúc để thấy kết cấu & điện nước đi ngầm bên trong">
+          Bóc lớp ngầm ${this.archXrayEnabled ? 'BẬT' : 'TẮT'}
+        </button>
         <button type="button" class="openbim-tool-btn ${sec.enabled ? 'is-active' : ''}" data-ob-action="toggle-section">
           Mặt cắt ${sec.enabled ? 'BẬT' : 'TẮT'}
         </button>
@@ -229,7 +233,9 @@ export class OpenBimIfcViewer {
       const btn = e.target.closest('[data-ob-action]');
       if (!btn) return;
       const act = btn.dataset.obAction;
-      if (act === 'toggle-section') {
+      if (act === 'toggle-arch-xray') {
+        this.setArchitectureXray(!this.archXrayEnabled);
+      } else if (act === 'toggle-section') {
         this.setSectionCut({ enabled: !this.sectionState.enabled, axis: this.sectionState.axis, ratio: this.sectionState.ratio });
       } else if (act === 'toggle-measure') {
         this.setMeasureMode(!this.measureMode);
@@ -391,6 +397,9 @@ export class OpenBimIfcViewer {
             ifcType,
             name: elemName,
             discipline,
+            origOpacity: mesh.material.opacity,
+            origTransparent: mesh.material.transparent,
+            origDepthWrite: mesh.material.depthWrite,
           };
           this.groups[discipline].add(mesh);
           this.meshList.push(mesh);
@@ -407,6 +416,9 @@ export class OpenBimIfcViewer {
     this.counts.triangles = triTotal;
     this.modelBounds.setFromObject(this.modelRoot);
     this.setDisciplineVisibility(this.disciplineVisibility);
+    if (this.archXrayEnabled) {
+      this._applyArchitectureXray();
+    }
     if (this.sectionState.enabled) {
       this._applySectionPlane();
     }
@@ -445,6 +457,28 @@ export class OpenBimIfcViewer {
       grp.visible = this.disciplineVisibility[k] !== false;
     }
     this._renderHud();
+  }
+
+  setArchitectureXray(enabled) {
+    this.archXrayEnabled = Boolean(enabled);
+    this._applyArchitectureXray();
+    this._renderHud();
+  }
+
+  _applyArchitectureXray() {
+    this.groups.architecture.traverse((obj) => {
+      if (!obj.isMesh || !obj.material) return;
+      if (this.archXrayEnabled) {
+        obj.material.transparent = true;
+        obj.material.opacity = 0.16;
+        obj.material.depthWrite = false;
+      } else {
+        obj.material.transparent = Boolean(obj.userData?.origTransparent);
+        obj.material.opacity = obj.userData?.origOpacity ?? 1;
+        obj.material.depthWrite = obj.userData?.origDepthWrite ?? true;
+      }
+      obj.material.needsUpdate = true;
+    });
   }
 
   setSectionCut({ enabled = false, axis = 'y', ratio = 0.55 } = {}) {
@@ -502,7 +536,9 @@ export class OpenBimIfcViewer {
       -((e.clientY - rect.top) / rect.height) * 2 + 1
     );
     this.raycaster.setFromCamera(ndc, this.camera);
-    const visibleMeshes = this.meshList.filter((m) => m.parent?.visible);
+    const visibleMeshes = this.meshList.filter(
+      (m) => m.parent?.visible && !(this.archXrayEnabled && m.userData?.discipline === 'architecture')
+    );
     const hits = this.raycaster.intersectObjects(visibleMeshes, false);
 
     if (!hits.length) {

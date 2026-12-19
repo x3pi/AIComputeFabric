@@ -67,7 +67,9 @@ function classifyMeshStoreyAndPart(obj) {
   }
 
   let partId = 'facade';
-  if (/GATE|FENCE|LS-GATE|LS-FENCE/.test(u)) partId = 'gateFence';
+  if (/BIM_EQ_UG|BIM_EQ_SEPTIC|BIM_EQ_CLEANWATER|BIM_PIPE|BIM_MEPSHAFT|BIM_ELECPANEL/.test(u)) partId = 'mepCore';
+  else if (/BIM_COL|BIM_BEAM/.test(u)) partId = 'structCore';
+  else if (/GATE|FENCE|LS-GATE|LS-FENCE/.test(u)) partId = 'gateFence';
   else if (/TREE|LEAF|FROND|PLANT|GARDEN|PLANTER|HEDGE|YARD|KOI|FOLIAGE/.test(u)) partId = 'garden';
   else if (/ENV_FLOORSLAB|ENV_PLINTH|ENV_OAKDECK|ENV_DECKSUBFRAME|INT_FLOOR|INT_KITCHENFLOOR|INT_BATHROOMTILEFLOOR|BIM_SLAB_F\d|FLOORFINISH|FLOORSLAB|PLINTH/.test(u)) partId = 'floor';
   else if (/RAIL|BALUSTER|HANDRAIL/.test(u)) partId = 'railing';
@@ -98,6 +100,13 @@ function classifyVisibilityLayer(obj, storeyId, partId) {
   if (obj.material?.name) names.push(obj.material.name);
   const u = names.join(' ').toUpperCase();
 
+  const isUndergroundCore = /BIM_EQ_UG|BIM_EQ_SEPTIC|BIM_EQ_CLEANWATER|UNDERGROUND_TANK|SEPTIC_TANK|MANHOLE/.test(u);
+  const isConcealedBimCore =
+    isUndergroundCore ||
+    partId === 'mepCore' ||
+    partId === 'structCore' ||
+    /BIM_PIPE|BIM_MEPSHAFT|BIM_ELECPANEL|BIM_COL|BIM_BEAM/.test(u);
+
   const isLandOrPorch = /(?:^|\s)(?:LAND_|PORCH_)|SHRUB|TREE|FERN|HEDGE|BOULDER|GRASS|BOLLARD/.test(u);
   const isRoofOrCeiling =
     !isLandOrPorch &&
@@ -127,13 +136,18 @@ function classifyVisibilityLayer(obj, storeyId, partId) {
     !isInteriorObject &&
     !isInteriorPartition &&
     !isLandOrPorch &&
+    !isConcealedBimCore &&
     (/ENV_STUCCOSHELL|ENV_OAKCLADDINGWALL|ENV_PORCHBACKSTUCCO|ENV_PORTICOARCHFRAME|ENV_FRONTRIGHTARCHPORTAL|ENV_LEFT|ENV_REAR|ENV_RIGHT|ENV_CFRAME|ENV_BLADE|ENV_F\d|FAC_|INT_SHEERCURTAINS|INT_CURTAINRODS|\bWALL\b|W-F\d|W_F\d|BIM_EXTWALL|PORTAL|LOUVER|CLADDING|MULLION|GLASS|GLAZ|WIN|DOOR|SILL|HEAD|JAMB|SCONCE/.test(u) ||
       partId === 'walls' ||
       partId === 'facade' ||
       partId === 'windows' ||
       partId === 'mainDoor');
 
-  const visLayer = isRoofOrCeiling
+  const visLayer = isUndergroundCore
+    ? 'underground'
+    : isConcealedBimCore
+    ? 'concealed_core'
+    : isRoofOrCeiling
     ? 'roof'
     : isExteriorWallShell
     ? 'extwall'
@@ -151,6 +165,8 @@ function classifyVisibilityLayer(obj, storeyId, partId) {
     isInteriorObject,
     isInteriorPartition,
     isExteriorWallShell,
+    isUndergroundCore,
+    isConcealedBimCore,
     visLayer,
   };
 }
@@ -358,6 +374,8 @@ function buildOptimizedTemplate(gltfScene, siteW, siteL) {
         isInteriorObject: tag.isInteriorObject,
         isInteriorPartition: tag.isInteriorPartition,
         isExteriorWallShell: tag.isExteriorWallShell,
+        isUndergroundCore: tag.isUndergroundCore,
+        isConcealedBimCore: tag.isConcealedBimCore,
         walkTag: tag.walkTag,
         material: mat,
         entries: [],
@@ -384,6 +402,8 @@ function buildOptimizedTemplate(gltfScene, siteW, siteL) {
       isInteriorObject,
       isInteriorPartition,
       isExteriorWallShell,
+      isUndergroundCore,
+      isConcealedBimCore,
       walkTag,
       material,
       entries,
@@ -404,6 +424,8 @@ function buildOptimizedTemplate(gltfScene, siteW, siteL) {
         isInteriorObject,
         isInteriorPartition,
         isExteriorWallShell,
+        isUndergroundCore,
+        isConcealedBimCore,
         walkTag,
         basePos,
         pivotMinY: basePos.y,
@@ -484,6 +506,8 @@ function buildOptimizedTemplate(gltfScene, siteW, siteL) {
       isInteriorObject: tag.isInteriorObject,
       isInteriorPartition: tag.isInteriorPartition,
       isExteriorWallShell: tag.isExteriorWallShell,
+      isUndergroundCore: tag.isUndergroundCore,
+      isConcealedBimCore: tag.isConcealedBimCore,
       walkTag: tag.walkTag,
       basePos,
       pivotMinY: basePos.y,

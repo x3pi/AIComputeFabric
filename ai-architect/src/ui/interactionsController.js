@@ -87,24 +87,33 @@ export function initInteractionsController(els, showcaseController) {
       if (id === 'media') {
         pop.innerHTML = `
           <div class="popover-head">
-            <span class="popover-title">Ảnh / Video tham khảo (${state.attachments.length})</span>
+            <span class="popover-title">Ảnh ý tưởng Ngoại thất / Nội thất (${state.attachments.length})</span>
             <button type="button" class="popover-close" data-close-card aria-label="Đóng">${ICONS.close}</button>
           </div>
+          <p style="margin:0 0 8px;font-size:11.5px;line-height:1.45;color:rgba(247,245,240,0.75)">
+            Tải ảnh ý tưởng lên và nhắn LLM đổi chất liệu, kiểu dáng, màu sắc tùy ý → dựng 3D đầy đủ.
+          </p>
           <div class="popover-action-grid">
-            <button type="button" class="popover-action-btn" data-trigger-upload="image">Thêm ảnh</button>
-            <button type="button" class="popover-action-btn" data-trigger-upload="video">Thêm video</button>
+            <button type="button" class="popover-action-btn" data-trigger-upload="image">Tải ảnh ý tưởng</button>
+            <button type="button" class="popover-action-btn" data-trigger-upload="drawing2d">Nạp bản vẽ 2D</button>
           </div>
         `;
       } else if (id === 'blueprint2d') {
         pop.innerHTML = `
           <div class="popover-head">
-            <span class="popover-title">Bản vẽ mặt bằng 2D</span>
+            <span class="popover-title">Bản vẽ 2D & Mặt cắt kỹ thuật</span>
             <button type="button" class="popover-close" data-close-card aria-label="Đóng">${ICONS.close}</button>
           </div>
+          <p style="margin:0 0 8px;font-size:11.5px;line-height:1.45;color:rgba(247,245,240,0.75)">
+            Chạy độc lập: nạp trực tiếp bản vẽ 2D (DXF / Ảnh mặt bằng) để dựng 3D & xuất đủ hồ sơ, không cần ảnh ý tưởng.
+          </p>
+          <button type="button" class="popover-action-btn is-active" data-trigger-upload="drawing2d" style="margin-bottom:6px;width:100%">
+            📐 Nạp bản vẽ 2D (DXF / Ảnh) → Dựng 3D ngay
+          </button>
           <button type="button" class="popover-action-btn ${
             state.preferences.include2DBlueprint ? 'is-active' : ''
-          }" data-toggle-pref="include2DBlueprint">
-            ${state.preferences.include2DBlueprint ? '✓ Đã chọn bản vẽ 2D' : 'Bổ sung bản vẽ mặt bằng 2D'}
+          }" data-toggle-pref="include2DBlueprint" style="width:100%">
+            ${state.preferences.include2DBlueprint ? '✓ Đã chọn tạo kèm bản vẽ 2D & mặt cắt' : 'Tạo kèm bản vẽ 2D & mặt cắt kỹ thuật'}
           </button>
         `;
       } else if (id === 'ideas') {
@@ -142,13 +151,16 @@ export function initInteractionsController(els, showcaseController) {
       } else if (id === 'model3d') {
         pop.innerHTML = `
           <div class="popover-head">
-            <span class="popover-title">Mô hình không gian 3D</span>
+            <span class="popover-title">Xuất 3D & Hồ sơ thiết kế</span>
             <button type="button" class="popover-close" data-close-card aria-label="Đóng">${ICONS.close}</button>
           </div>
+          <p style="margin:0 0 8px;font-size:11.5px;line-height:1.45;color:rgba(247,245,240,0.75)">
+            Dựng mô hình 3D đầy đủ + Kết cấu, MEP, Dự toán BOQ & Bản vẽ A3 từ ảnh ý tưởng HOẶC bản vẽ 2D kỹ thuật.
+          </p>
           <button type="button" class="popover-action-btn ${
             state.preferences.include3DModel ? 'is-active' : ''
-          }" data-toggle-pref="include3DModel">
-            ${state.preferences.include3DModel ? '✓ Đã chọn mô hình 3D' : 'Xuất kèm mô hình phối cảnh 3D'}
+          }" data-toggle-pref="include3DModel" style="width:100%">
+            ${state.preferences.include3DModel ? '✓ Đã chọn xuất 3D & Đầy đủ hồ sơ' : 'Xuất 3D & Đầy đủ tài liệu thiết kế'}
           </button>
         `;
       }
@@ -265,7 +277,7 @@ export function initInteractionsController(els, showcaseController) {
     { passive: true }
   );
 
-  // Desktop ArrowLeft / ArrowRight navigation
+  // Desktop ArrowLeft / ArrowRight navigation (Homepage only)
   window.addEventListener('keydown', (event) => {
     const target = event.target;
     const isInput =
@@ -273,14 +285,19 @@ export function initInteractionsController(els, showcaseController) {
       (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable);
     if (isInput) return;
 
+    if (event.key === 'Escape') {
+      architectStore.setState({ activeCardId: null, isAuthOpen: false, isMenuOpen: false });
+      return;
+    }
+
+    if (architectStore.getState().viewMode !== 'home') return;
+
     if (event.key === 'ArrowRight') {
       event.preventDefault();
       showcaseController.next(true);
     } else if (event.key === 'ArrowLeft') {
       event.preventDefault();
       showcaseController.prev(true);
-    } else if (event.key === 'Escape') {
-      architectStore.setState({ activeCardId: null, isAuthOpen: false, isMenuOpen: false });
     }
   });
 
@@ -307,8 +324,9 @@ export function initInteractionsController(els, showcaseController) {
     if (uploadBtn) {
       const type = uploadBtn.dataset.triggerUpload;
       architectStore.setState({ activeCardId: null });
-      if (type === 'image') els.inputUploadImage.click();
-      else els.inputUploadVideo.click();
+      if (type === 'image') els.inputUploadImage?.click();
+      else if (type === 'drawing2d') els.inputUpload2DDrawing?.click();
+      else els.inputUploadVideo?.click();
       return;
     }
 

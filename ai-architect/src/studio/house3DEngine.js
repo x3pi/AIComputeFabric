@@ -85,7 +85,10 @@ export class House3DEngine {
     this.lightingMode = 'daylight'; // 'daylight' | 'sunset' | 'night'
     this.explodedTarget = 0;
     this.explodedCurrent = 0;
+    this.concealedViewMode = 'xray'; // 'xray' | 'cutaway' | 'realistic'
+    this.archShellClipOnly = false;
     this.sectionCutEnabled = false;
+    this.sectionCutTarget = 0.25;
     this.sectionClipPlane = new THREE.Plane(new THREE.Vector3(-1, 0, 0), 100);
     this.hideRoof = false;
     this.hideWalls = false;
@@ -282,6 +285,10 @@ export class House3DEngine {
     this.mepRoot = new THREE.Group();
     this.mepRoot.visible = false;
     this.scene.add(this.mepRoot);
+
+    this.subterraneanContextGroup = new THREE.Group();
+    this.subterraneanContextGroup.visible = false;
+    this.scene.add(this.subterraneanContextGroup);
 
     this.cadfabricGlbGroup = new THREE.Group();
     this.cadfabricGlbGroup.visible = false;
@@ -896,7 +903,28 @@ export class House3DEngine {
       !walkOn && ext.orbit360 && state.currentStage === 2 && !(this.buildAnimActive && this._sovereignBuildMode)
     );
     this.explodedTarget = !walkOn && state.currentStage === 5 && state.bim.exploded ? 1 : 0;
-    this.sectionCutEnabled = Boolean((state.currentStage === 5 && state.bim.sectionCut) || (state.currentStage === 7 && state.studio?.sectionCut));
+    const rawConcealedMode =
+      state.currentStage === 7
+        ? (state.structure?.concealedViewMode || 'xray')
+        : state.currentStage === 8
+        ? (state.mep?.concealedViewMode || 'xray')
+        : 'xray';
+    this.concealedViewMode = ['xray', 'cutaway', 'realistic'].includes(rawConcealedMode)
+      ? rawConcealedMode
+      : 'xray';
+    const isCoordCutaway =
+      (state.currentStage === 7 || state.currentStage === 8) && this.concealedViewMode === 'cutaway';
+    this.archShellClipOnly = isCoordCutaway;
+    this.sectionCutEnabled = Boolean(
+      (state.currentStage === 5 && state.bim.sectionCut) ||
+        isCoordCutaway ||
+        ((state.currentStage === 7 || state.currentStage === 8) && state.studio?.sectionCut)
+    );
+    const halfSpanW = Math.max(2.4, (this.houseBounds?.houseW || Number(req.landWidth) || 5) * 0.52);
+    const cutRatio = Number(state.studio?.sectionCutRatio ?? 0.12);
+    this.sectionCutTarget = isCoordCutaway
+      ? THREE.MathUtils.clamp(cutRatio, -0.88, 0.88) * halfSpanW
+      : 0.25;
     const prevHideRoof = this.hideRoof;
     const prevHideWalls = this.hideWalls;
     this.hideRoof = Boolean(state.bim.hideRoof);
@@ -1382,6 +1410,7 @@ export class House3DEngine {
     this._clearGroup(this.rootGroup);
     if (this.structureRoot) this._clearGroup(this.structureRoot);
     if (this.mepRoot) this._clearGroup(this.mepRoot);
+    if (this.subterraneanContextGroup) this._clearGroup(this.subterraneanContextGroup);
     this._clearGroup(this.measureGroup);
     this.partMeshes.clear();
     this.floorGroups = [];
@@ -2417,7 +2446,7 @@ export class House3DEngine {
     // 6. MEP 3D CONDUIT SYSTEM (Stage 08 & Stage 09 BOQ highlight)
     const cfModel = state.cadfabric?.active && state.cadfabric?.preferGlb ? state.cadfabric?.bundle?.cadModel : null;
     if (cfModel) {
-      this._buildCadFabricStructure(cfModel);
+      this._buildCadFabricStructure(cfModel, null, state.structure?.foundationType);
       this._buildCadFabricMep(cfModel);
     } else {
       this._buildStructuralFrame(houseW, houseL, floors, flH, state.structure.foundationType);
@@ -2502,83 +2531,243 @@ export class House3DEngine {
     };
   }
 
+  _rebuildSubterraneanDatum(spanW, spanL) {
+    if (!this.subterraneanContextGroup) return;
+    this._clearGroup(this.subterraneanContextGroup);
+    const w = Math.max(4.5, Number(spanW) || 5) + 2.2;
+    const l = Math.max(9.0, Number(spanL) || 16) + 2.4;
+    const depthH = 2.2;
+
+    // 1. Cốt nền tự nhiên ±0.000 translucent ground horizon stratum
+    const groundPlane = new THREE.Mesh(
+      new THREE.PlaneGeometry(w, l),
+      new THREE.MeshStandardMaterial({
+        color: 0x334155,
+        roughness: 0.92,
+        metalness: 0.02,
+        transparent: true,
+        opacity: 0.16,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+      })
+    );
+    groundPlane.rotation.x = -Math.PI / 2;
+    groundPlane.position.y = -0.015;
+    groundPlane.renderOrder = 2;
+    this.subterraneanContextGroup.add(groundPlane);
+
+    // 2. Subterranean cutaway soil volume (Z < 0) so buried footings, cisterns & septic tanks look truly underground
+    const soilGeo = new THREE.BoxGeometry(w, depthH, l);
+    const soilBox = new THREE.Mesh(
+      soilGeo,
+      new THREE.MeshStandardMaterial({
+        color: 0x1e293b,
+        roughness: 0.95,
+        metalness: 0.0,
+        transparent: true,
+        opacity: 0.07,
+        depthWrite: false,
+        side: THREE.BackSide,
+      })
+    );
+    soilBox.position.y = -0.02 - depthH * 0.5;
+    soilBox.renderOrder = 1;
+    this.subterraneanContextGroup.add(soilBox);
+
+    const soilEdges = new THREE.LineSegments(
+      new THREE.EdgesGeometry(soilGeo),
+      new THREE.LineBasicMaterial({ color: 0x64748b, transparent: true, opacity: 0.34 })
+    );
+    soilEdges.position.copy(soilBox.position);
+    this.subterraneanContextGroup.add(soilEdges);
+  }
+
+  _subtractSlabVoids2D(rx0, ry0, rw0, rd0, voids) {
+    let rects = [[rx0, ry0, rx0 + rw0, ry0 + rd0]];
+    (voids || []).forEach((vr) => {
+      if (!Array.isArray(vr) || vr.length < 4) return;
+      const vx0 = Number(vr[0]) || 0;
+      const vy0 = Number(vr[1]) || 0;
+      const vx1 = vx0 + (Number(vr[2]) || 0);
+      const vy1 = vy0 + (Number(vr[3]) || 0);
+      const next = [];
+      rects.forEach(([ax0, ay0, ax1, ay1]) => {
+        const ix0 = Math.max(ax0, vx0);
+        const iy0 = Math.max(ay0, vy0);
+        const ix1 = Math.min(ax1, vx1);
+        const iy1 = Math.min(ay1, vy1);
+        if (ix1 - ix0 <= 0.06 || iy1 - iy0 <= 0.06) {
+          next.push([ax0, ay0, ax1, ay1]);
+          return;
+        }
+        if (ix0 - ax0 > 0.06) next.push([ax0, ay0, ix0, ay1]);
+        if (ax1 - ix1 > 0.06) next.push([ix1, ay0, ax1, ay1]);
+        if (iy0 - ay0 > 0.06) next.push([ix0, ay0, ix1, iy0]);
+        if (ay1 - iy1 > 0.06) next.push([ix0, iy1, ix1, ay1]);
+      });
+      rects = next;
+    });
+    return rects;
+  }
+
+  _makeOrientedBoxGeo(a, b, widthX, heightY) {
+    const len = a.distanceTo(b);
+    if (len < 0.04) return null;
+    const geo = new THREE.BoxGeometry(widthX, len, heightY);
+    const dir = new THREE.Vector3().subVectors(b, a).normalize();
+    const quat = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
+    const mid = new THREE.Vector3().addVectors(a, b).multiplyScalar(0.5);
+    geo.applyMatrix4(new THREE.Matrix4().compose(mid, quat, new THREE.Vector3(1, 1, 1)));
+    return geo;
+  }
+
+  _wallNormalYaw(wallNormal) {
+    if (!Array.isArray(wallNormal) || wallNormal.length < 2) return 0;
+    const nx = Number(wallNormal[0]) || 0;
+    const ny = Number(wallNormal[1]) || 0;
+    if (Math.abs(nx) < 0.01 && Math.abs(ny) < 0.01) return 0;
+    // CAD Z-up normal (nx, ny) -> Three.js Y-up horizontal normal (nx, -ny); face normal aligns local +Z
+    return Math.atan2(nx, -ny);
+  }
+
   _buildCadFabricStructure(cm, bp = null, foundationOverride = null) {
     const { sw, sl, sxRatio, szRatio, toWorld } = this._makeCadToWorldMapper(cm, bp);
-    const addStructMesh = (key, geo, mat) => {
-      if (!geo) return;
-      const mesh = new THREE.Mesh(geo, mat);
-      mesh.userData.partId = `struct:${key}`;
-      mesh.renderOrder = 3;
+    this._rebuildSubterraneanDatum(sw * sxRatio, sl * szRatio);
+
+    const ensureStructGroup = (key) => {
       if (!this.structuralGroups.has(key)) {
         const g = new THREE.Group();
         this.structuralGroups.set(key, g);
         this.structureRoot.add(g);
       }
-      this.structuralGroups.get(key).add(mesh);
-      this._registerPartMesh(`struct:${key}`, mesh, false);
+      return this.structuralGroups.get(key);
     };
 
-    const mongMat = new THREE.MeshStandardMaterial({ color: 0xe6c38d, roughness: 0.45, metalness: 0.2 });
-    const colMat = new THREE.MeshStandardMaterial({ color: 0xf4d9ae, roughness: 0.38, metalness: 0.25 });
-    const beamMat = new THREE.MeshStandardMaterial({ color: 0x9bb7d0, roughness: 0.42, metalness: 0.22 });
+    const addStructMesh = (key, geo, mat, { withEdges = false, concealed = true } = {}) => {
+      if (!geo) return;
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.userData.partId = `struct:${key}`;
+      mesh.userData.isConcealedStruct = concealed;
+      mesh.renderOrder = 3;
+      const grp = ensureStructGroup(key);
+      grp.add(mesh);
+      this._registerPartMesh(`struct:${key}`, mesh, false);
+      if (withEdges) {
+        const edges = new THREE.LineSegments(
+          new THREE.EdgesGeometry(geo, 24),
+          new THREE.LineBasicMaterial({ color: 0x334155, transparent: true, opacity: 0.36 })
+        );
+        edges.userData.isConcealedStruct = concealed;
+        edges.renderOrder = 3;
+        grp.add(edges);
+      }
+    };
+
+    // Realistic matte reinforced-concrete (BTCT) materials instead of glossy gold boxes
+    const mongMat = new THREE.MeshStandardMaterial({ color: 0x7c8794, roughness: 0.86, metalness: 0.04 });
+    const colMat = new THREE.MeshStandardMaterial({ color: 0xb0bac6, roughness: 0.78, metalness: 0.05 });
+    const beamMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.80, metalness: 0.05 });
     const slabMat = new THREE.MeshStandardMaterial({
-      color: 0xadc2d4,
-      roughness: 0.5,
+      color: 0xcbd5e1,
+      roughness: 0.74,
+      metalness: 0.03,
       transparent: true,
-      opacity: 0.45,
+      opacity: 0.44,
       depthWrite: false,
     });
     const roofStructMat = new THREE.MeshStandardMaterial({
-      color: 0xf7f5f0,
-      roughness: 0.35,
-      metalness: 0.3,
+      color: 0xdbe3ec,
+      roughness: 0.65,
+      metalness: 0.08,
       transparent: true,
-      opacity: 0.78,
+      opacity: 0.72,
     });
 
-    // 1. Móng (Footings & piles respecting foundationOverride: 'don' | 'bang' | 'coc')
+    // 1. Móng ngầm, Cọc BTCT, Cổ cột móng & Đà kiềng (Zero floating gap below ±0.000!)
     const mongGeos = [];
-    const padCenters = [];
+    const padTopPoints = [];
+    let avgFootingTopZ = -0.35;
+    if ((cm.footings || []).length > 0) {
+      avgFootingTopZ =
+        (cm.footings || []).reduce((acc, ft) => acc + Number(ft.topZM ?? -0.35), 0) / cm.footings.length;
+    }
+
     (cm.footings || []).forEach((ft) => {
-      const [fx, fy, fw, fh] = ft.rectM || [0, 0, 1.0, 0.5];
-      const th = ft.thicknessM || 0.6;
-      const p = toWorld(fx + fw / 2, fy + fh / 2, (ft.topZM ?? -0.35) - th / 2);
-      const effW = foundationOverride === 'don' ? fw * 1.25 : fw;
-      const effH = foundationOverride === 'don' ? fh * 1.25 : fh;
-      const box = new THREE.BoxGeometry(effW * sxRatio, th, effH * szRatio);
-      box.translate(p.x, p.y, p.z);
-      mongGeos.push(box);
-      padCenters.push(p);
+      const [fx, fy, fw, fh] = ft.rectM || [0, 0, 1.1, 1.1];
+      const th = ft.thicknessM || 0.5;
+      const topZ = Number(ft.topZM ?? -0.35);
+      const p = toWorld(fx + fw / 2, fy + fh / 2, topZ - th / 2);
+      const effW = (foundationOverride === 'don' ? fw * 1.2 : fw) * sxRatio;
+      const effD = (foundationOverride === 'don' ? fh * 1.2 : fh) * szRatio;
+      // Stepped reinforced concrete pad footing (đế móng + vát tháp móng)
+      const baseBox = new THREE.BoxGeometry(effW, th * 0.68, effD);
+      baseBox.translate(p.x, p.y - th * 0.16, p.z);
+      mongGeos.push(baseBox);
+      const taperBox = new THREE.BoxGeometry(effW * 0.66, th * 0.34, effD * 0.66);
+      taperBox.translate(p.x, p.y + th * 0.33, p.z);
+      mongGeos.push(taperBox);
+      padTopPoints.push(toWorld(fx + fw / 2, fy + fh / 2, topZ));
 
       const usePile =
         foundationOverride === 'coc' ||
-        (!foundationOverride && String(ft.foundationType || 'pile_cap').includes('pile'));
+        (!foundationOverride && String(ft.foundationType || '').includes('pile'));
       if (usePile) {
-        const pile = new THREE.CylinderGeometry(0.16, 0.16, 1.8, 8);
-        pile.translate(p.x, p.y - th * 0.5 - 0.9, p.z);
-        mongGeos.push(pile);
+        const offsets = effW >= 1.1 ? [[-0.26, -0.26], [0.26, 0.26]] : [[0, 0]];
+        offsets.forEach(([ox, oz]) => {
+          const pile = new THREE.CylinderGeometry(0.13, 0.13, 1.85, 10);
+          pile.translate(p.x + ox, p.y - th * 0.5 - 0.92, p.z + oz);
+          mongGeos.push(pile);
+        });
       }
     });
-    if (foundationOverride === 'bang' && padCenters.length >= 2) {
-      for (let i = 0; i < padCenters.length; i += 1) {
-        for (let j = i + 1; j < padCenters.length; j += 1) {
-          const a = padCenters[i];
-          const b = padCenters[j];
-          if ((Math.abs(a.x - b.x) < 0.25 && a.distanceTo(b) < 7.5) || (Math.abs(a.z - b.z) < 0.25 && a.distanceTo(b) < 7.5)) {
-            const g = this._makeSegmentCylinderGeo(a, b, 0.22, 6);
-            if (g) mongGeos.push(g);
-          }
-        }
+
+    // Ground-storey column pedestals (Cổ cột móng từ mặt móng lên ±0.000) & Ground Tie-Beams (Đà kiềng BTCT chữ nhật)
+    const groundColBases = [];
+    (cm.columns || []).forEach((col) => {
+      const elev = Number(col.elevationM || 0);
+      if (elev <= 0.08) {
+        const pedTop = elev;
+        const pedBot = Math.min(avgFootingTopZ, -0.32);
+        const pedH = Math.max(0.18, pedTop - pedBot);
+        const cp = toWorld(col.cx || 0, col.cy || 0, pedBot + pedH * 0.5);
+        const pedW = Math.max(0.22, (col.sx || 0.2) + 0.04);
+        const pedD = Math.max(0.24, (col.sy || 0.25) + 0.04);
+        const pedBox = new THREE.BoxGeometry(pedW, pedH, pedD);
+        pedBox.translate(cp.x, cp.y, cp.z);
+        mongGeos.push(pedBox);
+        groundColBases.push(toWorld(col.cx || 0, col.cy || 0, -0.17));
+      }
+    });
+
+    const tieNodes = groundColBases.length >= 2 ? groundColBases : padTopPoints;
+    const isStrip = foundationOverride === 'bang';
+    const tieW = isStrip ? 0.52 : 0.22;
+    const tieH = isStrip ? 0.38 : 0.30;
+    for (let i = 0; i < tieNodes.length; i += 1) {
+      for (let j = i + 1; j < tieNodes.length; j += 1) {
+        const a = tieNodes[i];
+        const b = tieNodes[j];
+        const dist = a.distanceTo(b);
+        if (dist < 0.4 || dist > 7.8) continue;
+        const alignedX = Math.abs(a.x - b.x) < 0.28;
+        const alignedZ = Math.abs(a.z - b.z) < 0.28;
+        if (!alignedX && !alignedZ) continue;
+        const dx = b.x - a.x;
+        const dz = b.z - a.z;
+        const tieBox = new THREE.BoxGeometry(dist, tieH, tieW);
+        tieBox.rotateY(-Math.atan2(dz, dx));
+        tieBox.translate((a.x + b.x) * 0.5, isStrip ? -0.22 : -0.16, (a.z + b.z) * 0.5);
+        mongGeos.push(tieBox);
       }
     }
-    addStructMesh('mong', this._mergeNormalizedGeos(mongGeos), mongMat);
+    addStructMesh('mong', this._mergeNormalizedGeos(mongGeos), mongMat, { withEdges: true, concealed: true });
 
-    // 2. Cột (Columns + wing exterior columns)
+    // 2. Cột BTCT âm tường (Columns flush inside 200mm walls)
     const colGeos = [];
     (cm.columns || []).forEach((col) => {
       const ch = col.heightM || 3.4;
       const p = toWorld(col.cx || 0, col.cy || 0, (col.elevationM || 0) + ch / 2);
-      const box = new THREE.BoxGeometry(Math.max(0.18, col.sx || 0.2), ch, Math.max(0.18, col.sy || 0.25));
+      const box = new THREE.BoxGeometry(Math.max(0.18, (col.sx || 0.2) * sxRatio), ch, Math.max(0.18, (col.sy || 0.25) * szRatio));
       box.translate(p.x, p.y, p.z);
       colGeos.push(box);
     });
@@ -2589,56 +2778,65 @@ export class House3DEngine {
       box.translate(pos[0], pos[1], pos[2]);
       colGeos.push(box);
     });
-    addStructMesh('cot', this._mergeNormalizedGeos(colGeos), colMat);
+    addStructMesh('cot', this._mergeNormalizedGeos(colGeos), colMat, { withEdges: true, concealed: true });
 
-    // 3. Dầm (Beams + wing beams)
+    // 3. Dầm BTCT âm trần (Beams flush below slab soffits)
     const beamGeos = [];
     (cm.beams || []).forEach((bm) => {
-      const bh = bm.h || 0.4;
+      const bh = bm.h || 0.35;
       const p1 = toWorld(bm.x1 || 0, bm.y1 || 0, (bm.topZM || 3.4) - bh / 2);
       const p2 = toWorld(bm.x2 || 0, bm.y2 || 0, (bm.topZM || 3.4) - bh / 2);
       const len = p1.distanceTo(p2);
       if (len < 0.08) return;
       const dx = p2.x - p1.x;
       const dz = p2.z - p1.z;
-      const box = new THREE.BoxGeometry(len, bh, bm.w || 0.2);
+      const box = new THREE.BoxGeometry(len, bh, Math.max(0.18, bm.w || 0.2));
       box.rotateY(-Math.atan2(dz, dx));
       box.translate((p1.x + p2.x) * 0.5, p1.y, (p1.z + p2.z) * 0.5);
       beamGeos.push(box);
     });
-    addStructMesh('dam', this._mergeNormalizedGeos(beamGeos), beamMat);
+    addStructMesh('dam', this._mergeNormalizedGeos(beamGeos), beamMat, { withEdges: true, concealed: true });
 
-    // 4. Sàn & Vì kèo Mái (Slabs & Roof Trusses)
+    // 4. Bản sàn BTCT có chừa lỗ mở Cầu thang & Hộp kỹ thuật MEP (Void-subtracted Slabs & Roof Trusses)
     const roofIds = new Set((cm.storeys || []).filter((s) => s.isRoof).map((s) => s.id));
+    const shaftVoids = (cm.mepShafts || []).map((sh) => sh.rectM).filter(Boolean);
     const sanGeos = [];
     const maiGeos = [];
     (cm.slabs || []).forEach((slb) => {
       const [rx, ry, rw, rd] = slb.rectM || [0, 0, sw, sl];
       const th = slb.thicknessM || 0.12;
-      const p = toWorld(rx + rw / 2, ry + rd / 2, (slb.elevationM || 0) + th / 2);
-      const box = new THREE.BoxGeometry(rw * sxRatio, th, rd * szRatio);
-      box.translate(p.x, p.y, p.z);
-      if (roofIds.has(slb.storeyId)) maiGeos.push(box);
-      else sanGeos.push(box);
+      const isGroundSlab = Math.abs(Number(slb.elevationM || 0)) < 0.08 && !roofIds.has(slb.storeyId);
+      const activeVoids = isGroundSlab ? [] : [...(slb.voidRectsM || []), ...shaftVoids];
+      const pieces = this._subtractSlabVoids2D(rx, ry, rw, rd, activeVoids);
+      pieces.forEach(([px0, py0, px1, py1]) => {
+        const pw = px1 - px0;
+        const pd = py1 - py0;
+        if (pw < 0.06 || pd < 0.06) return;
+        const p = toWorld(px0 + pw * 0.5, py0 + pd * 0.5, (slb.elevationM || 0) - th * 0.5);
+        const box = new THREE.BoxGeometry(pw * sxRatio, th, pd * szRatio);
+        box.translate(p.x, p.y, p.z);
+        if (roofIds.has(slb.storeyId)) maiGeos.push(box);
+        else sanGeos.push(box);
+      });
     });
     (bp?.wingStructure?.roofTrusses || []).forEach((seg) => {
       if (!Array.isArray(seg) || seg.length < 2) return;
-      const g = this._makeSegmentCylinderGeo(
+      const g = this._makeOrientedBoxGeo(
         new THREE.Vector3(seg[0][0], seg[0][1], seg[0][2]),
         new THREE.Vector3(seg[1][0], seg[1][1], seg[1][2]),
-        0.06,
-        6
+        0.07,
+        0.09
       );
       if (g) maiGeos.push(g);
     });
-    addStructMesh('san', this._mergeNormalizedGeos(sanGeos), slabMat);
-    addStructMesh('mai', this._mergeNormalizedGeos(maiGeos), roofStructMat);
+    addStructMesh('san', this._mergeNormalizedGeos(sanGeos), slabMat, { withEdges: false, concealed: true });
+    addStructMesh('mai', this._mergeNormalizedGeos(maiGeos), roofStructMat, { withEdges: true, concealed: true });
   }
 
   _buildCadFabricMep(cm, bp = null) {
     const { sxRatio, szRatio, toWorld } = this._makeCadToWorldMapper(cm, bp);
     const nonRoof = (cm.storeys || []).filter((s) => !s.isRoof);
-    const totalH = nonRoof.reduce((sum, s) => sum + (s.heightM || 3.4), 0) || 14.5;
+    const totalH = nonRoof.reduce((sum, s) => sum + (s.heightM || 3.4), 0) || 10.5;
     const toWorldPt = (pt) => toWorld(pt?.[0] || 0, pt?.[1] || 0, pt?.[2] || 0);
 
     const ensureMepGroup = (sysId) => {
@@ -2649,45 +2847,100 @@ export class House3DEngine {
       }
       return this.mepGroups.get(sysId);
     };
-    const addMepObj = (sysId, obj) => {
+    const addMepObj = (sysId, obj, { concealed = true, zone = 'ceilingShaft' } = {}) => {
       if (!obj) return;
       obj.userData.partId = `mep:${sysId}`;
-      obj.renderOrder = 4;
+      obj.userData.isConcealedMep = concealed;
+      obj.userData.concealedZone = zone;
+      obj.renderOrder = concealed ? 4 : 5;
       ensureMepGroup(sysId).add(obj);
       this._registerPartMesh(`mep:${sysId}`, obj, false);
     };
+    // Realistic satin PPR / uPVC / galvanized steel / HD-PVC materials (subtle shading, NOT glowing neon tubes)
     const makeMepMat = (colorHex, extra = {}) =>
       new THREE.MeshStandardMaterial({
         color: colorHex,
         emissive: colorHex,
-        emissiveIntensity: 0.42,
-        roughness: 0.3,
-        metalness: 0.25,
+        emissiveIntensity: 0.12,
+        roughness: 0.36,
+        metalness: 0.14,
         ...extra,
       });
 
-    const addCylRuns = (sysId, runs, colorHex, fallbackRadius, radiusScale = 0.7) => {
-      const geos = [];
-      (runs || []).forEach((r) => {
-        const radius = Math.max(fallbackRadius, (r.diameterM || fallbackRadius) * radiusScale);
-        const g = this._makeSegmentCylinderGeo(toWorldPt(r.startM), toWorldPt(r.endM), radius, 7);
-        if (g) geos.push(g);
-      });
-      const merged = this._mergeNormalizedGeos(geos);
-      if (merged) {
-        addMepObj(sysId, new THREE.Mesh(merged, makeMepMat(colorHex)));
+    const classifyInstallZone = (r, fallbackMode = 'CONCEALED_ABOVE_CEILING') => {
+      const m = String(r?.installMode || fallbackMode).toUpperCase();
+      const zMax = Math.max(Number(r?.startM?.[2] ?? 0), Number(r?.endM?.[2] ?? 0));
+      const zMin = Math.min(Number(r?.startM?.[2] ?? 0), Number(r?.endM?.[2] ?? 0));
+      if (m === 'UNDERGROUND' || zMax <= 0.06) {
+        return { concealed: true, zone: 'underground', mode: 'UNDERGROUND' };
       }
+      if (m === 'EXPOSED_TECHNICAL_ROOF' || zMin >= totalH - 0.1) {
+        return { concealed: false, zone: 'exposed', mode: 'EXPOSED_TECHNICAL_ROOF' };
+      }
+      if (m === 'CONCEALED_IN_WALL' || m === 'CONCEALED_IN_FLOOR' || m === 'CONCEALED_IN_SLAB') {
+        return { concealed: true, zone: 'inWallFloor', mode: m };
+      }
+      return { concealed: true, zone: 'ceilingShaft', mode: m };
     };
 
-    const addLineRuns = (sysId, runs, colorHex) => {
-      if (!runs || runs.length === 0) return;
-      const pts = [];
-      runs.forEach((r) => {
-        pts.push(toWorldPt(r.startM), toWorldPt(r.endM));
+    const wallChaseMat = new THREE.MeshStandardMaterial({
+      color: 0x94a3b8,
+      roughness: 0.9,
+      metalness: 0.0,
+      transparent: true,
+      opacity: 0.22,
+      depthWrite: false,
+    });
+    const floorScreedChannelMat = new THREE.MeshStandardMaterial({
+      color: 0xcbd5e1,
+      roughness: 0.88,
+      metalness: 0.0,
+      transparent: true,
+      opacity: 0.20,
+      depthWrite: false,
+    });
+
+    // Helper: adds true-scale 3D pipe/conduit runs partitioned by concealed zone + subtle wall-chase / screed housings
+    const addPartitionedRuns = (sysId, runs, colorHex, minRadius, defaultDiamM, matExtra = {}) => {
+      const byZone = { underground: [], inWallFloor: [], ceilingShaft: [], exposed: [] };
+      const wallChaseGeos = [];
+      const screedGeos = [];
+      (runs || []).forEach((r) => {
+        const a = toWorldPt(r.startM);
+        const b = toWorldPt(r.endM);
+        const len = a.distanceTo(b);
+        if (len < 0.025) return;
+        const trueRad = Math.max(minRadius, (Number(r.diameterM) || defaultDiamM) * 0.5);
+        const zInfo = classifyInstallZone(r);
+        const g = this._makeSegmentCylinderGeo(a, b, trueRad, 8);
+        if (g) byZone[zInfo.zone].push(g);
+
+        if (zInfo.mode === 'CONCEALED_IN_WALL' && len >= 0.16) {
+          const ch = this._makeOrientedBoxGeo(a, b, Math.max(0.042, trueRad * 2.5), Math.max(0.036, trueRad * 2.2));
+          if (ch) wallChaseGeos.push(ch);
+        } else if (zInfo.mode === 'CONCEALED_IN_FLOOR' && len >= 0.20) {
+          const sc = this._makeOrientedBoxGeo(a, b, 0.056, 0.024);
+          if (sc) screedGeos.push(sc);
+        }
       });
-      const geo = new THREE.BufferGeometry().setFromPoints(pts);
-      const mat = new THREE.LineBasicMaterial({ color: colorHex, transparent: true, opacity: 0.92 });
-      addMepObj(sysId, new THREE.LineSegments(geo, mat));
+
+      Object.entries(byZone).forEach(([zoneKey, geos]) => {
+        const merged = this._mergeNormalizedGeos(geos);
+        if (merged) {
+          addMepObj(sysId, new THREE.Mesh(merged, makeMepMat(colorHex, matExtra)), {
+            concealed: zoneKey !== 'exposed',
+            zone: zoneKey,
+          });
+        }
+      });
+      const mChase = this._mergeNormalizedGeos(wallChaseGeos);
+      if (mChase) {
+        addMepObj(sysId, new THREE.Mesh(mChase, wallChaseMat), { concealed: true, zone: 'inWallFloor' });
+      }
+      const mScreed = this._mergeNormalizedGeos(screedGeos);
+      if (mScreed) {
+        addMepObj(sysId, new THREE.Mesh(mScreed, floorScreedChannelMat), { concealed: true, zone: 'inWallFloor' });
+      }
     };
 
     const elecRuns = cm.elecRuns || [];
@@ -2697,83 +2950,206 @@ export class House3DEngine {
     const elvDevices = cm.elecElv?.devices || [];
     const subRuns = cm.subsystemRuns || [];
     const shafts = cm.mepShafts || [];
+    const sleeves = cm.mepSleeves || [];
 
-    // 1. Điện động lực & tủ MSB/DB (electric)
+    // 1. Điện động lực, Ống luồn dây âm sàn/âm tường & Tủ MSB/DB ốp phẳng vách (electric)
     ensureMepGroup('electric');
-    addCylRuns(
+    // Vertical feeder cable tray / trunking + DB feeders
+    const feederRuns = elecRuns.filter((r) => /FEEDER|KITCHEN_3P/i.test(r.circuitType || ''));
+    const trayGeos = [];
+    const feederCondRuns = [];
+    feederRuns.forEach((r) => {
+      const a = toWorldPt(r.startM);
+      const b = toWorldPt(r.endM);
+      if (r.circuitType === 'FEEDER_3P' && Math.hypot(b.x - a.x, b.z - a.z) < 0.08) {
+        const tg = this._makeOrientedBoxGeo(a, b, 0.095, 0.05);
+        if (tg) trayGeos.push(tg);
+      } else {
+        feederCondRuns.push(r);
+      }
+    });
+    const mTray = this._mergeNormalizedGeos(trayGeos);
+    if (mTray) {
+      addMepObj(
+        'electric',
+        new THREE.Mesh(mTray, makeMepMat(0x94a3b8, { metalness: 0.62, roughness: 0.3, emissiveIntensity: 0.06 })),
+        { concealed: true, zone: 'ceilingShaft' }
+      );
+    }
+    addPartitionedRuns('electric', feederCondRuns, 0xd97706, 0.015, 0.032);
+    // Floor-screed socket conduits (warm orange HD-PVC) vs ceiling/wall power conduits (amber PVC Ø25)
+    const powerRuns = elecRuns.filter((r) => r.circuitType === 'POWER');
+    addPartitionedRuns(
       'electric',
-      elecRuns.filter((r) => /FEEDER|KITCHEN_3P/i.test(r.circuitType || '')),
-      0xf5b942,
-      0.032,
-      0.7
+      powerRuns.filter((r) => String(r.installMode || '').toUpperCase() === 'CONCEALED_IN_FLOOR'),
+      0xea580c,
+      0.0125,
+      0.025
     );
-    addLineRuns(
+    addPartitionedRuns(
       'electric',
-      elecRuns.filter((r) => r.circuitType === 'POWER'),
-      0xf5b942
+      powerRuns.filter((r) => String(r.installMode || '').toUpperCase() !== 'CONCEALED_IN_FLOOR'),
+      0xf59e0b,
+      0.012,
+      0.025
     );
-    const panelGeos = [];
+
+    // Wall-oriented recessed distribution boards (MSB & DB) + flush faceplate switches/sockets + concealed backboxes
+    const panelBodyGeos = [];
+    const panelTrimGeos = [];
     (cm.elecPanels || []).forEach((ep) => {
       const p = toWorldPt(ep.posM);
-      const box = new THREE.BoxGeometry(0.42, 0.56, 0.16);
-      box.translate(p.x, p.y, p.z);
-      panelGeos.push(box);
+      const yaw = this._wallNormalYaw(ep.wallNormal);
+      const isMsb = /MSB/i.test(ep.id || '');
+      const pw = isMsb ? 0.48 : 0.36;
+      const ph = isMsb ? 0.66 : 0.44;
+      const pd = isMsb ? 0.12 : 0.10;
+      const body = new THREE.BoxGeometry(pw, ph, pd);
+      body.rotateY(yaw);
+      body.translate(p.x, p.y, p.z);
+      panelBodyGeos.push(body);
+      const door = new THREE.BoxGeometry(pw * 0.88, ph * 0.86, 0.016);
+      door.translate(0, 0, pd * 0.5 + 0.004);
+      door.rotateY(yaw);
+      door.translate(p.x, p.y, p.z);
+      panelTrimGeos.push(door);
     });
-    const devElecGeos = [];
-    elecDevices
-      .filter((d) => /POWER|OUTLET|SWITCH/i.test(d.kind || ''))
-      .forEach((d) => {
-        const p = toWorldPt(d.posM);
-        const box = new THREE.BoxGeometry(0.11, 0.11, 0.11);
-        box.translate(p.x, p.y, p.z);
-        devElecGeos.push(box);
-      });
-    const mergedElecEquip = this._mergeNormalizedGeos([...panelGeos, ...devElecGeos]);
-    if (mergedElecEquip) {
-      addMepObj('electric', new THREE.Mesh(mergedElecEquip, makeMepMat(0xf59e0b, { emissiveIntensity: 0.5 })));
+    const mPanelBody = this._mergeNormalizedGeos(panelBodyGeos);
+    if (mPanelBody) {
+      addMepObj(
+        'electric',
+        new THREE.Mesh(mPanelBody, makeMepMat(0xcbd5e1, { metalness: 0.45, roughness: 0.35, emissiveIntensity: 0.08 })),
+        { concealed: false, zone: 'exposed' }
+      );
+    }
+    const mPanelTrim = this._mergeNormalizedGeos(panelTrimGeos);
+    if (mPanelTrim) {
+      addMepObj(
+        'electric',
+        new THREE.Mesh(mPanelTrim, makeMepMat(0x334155, { metalness: 0.35, roughness: 0.4, emissiveIntensity: 0.08 })),
+        { concealed: false, zone: 'exposed' }
+      );
     }
 
-    // 2. Chiếu sáng (lighting)
+    const backboxGeos = [];
+    const faceplateGeos = [];
+    const rockerAccentGeos = [];
+    elecDevices
+      .filter((d) => /POWER|OUTLET|SWITCH|WATER_HEATER_WC/i.test(d.kind || ''))
+      .forEach((d) => {
+        const p = toWorldPt(d.posM);
+        const yaw = this._wallNormalYaw(d.wallNormal);
+        const isWide = /OUTLET_16A|COUNTER|STEAMER/i.test(d.kind || '');
+        const fw = isWide ? 0.118 : 0.086;
+        const fh = /STEAMER/i.test(d.kind || '') ? 0.16 : 0.086;
+        // Concealed recessed PVC backbox embedded inside wall plaster chase
+        const bb = new THREE.BoxGeometry(fw * 0.84, fh * 0.84, 0.042);
+        bb.translate(0, 0, -0.022);
+        bb.rotateY(yaw);
+        bb.translate(p.x, p.y, p.z);
+        backboxGeos.push(bb);
+        // Slim 10mm architectural flush wall plate on finished wall surface
+        const plate = new THREE.BoxGeometry(fw, fh, 0.011);
+        plate.rotateY(yaw);
+        plate.translate(p.x, p.y, p.z);
+        faceplateGeos.push(plate);
+        const accent = new THREE.BoxGeometry(fw * 0.56, fh * 0.46, 0.006);
+        accent.translate(0, 0, 0.006);
+        accent.rotateY(yaw);
+        accent.translate(p.x, p.y, p.z);
+        rockerAccentGeos.push(accent);
+      });
+    const mBackboxes = this._mergeNormalizedGeos(backboxGeos);
+    if (mBackboxes) {
+      addMepObj('electric', new THREE.Mesh(mBackboxes, makeMepMat(0xc2410c, { emissiveIntensity: 0.12 })), {
+        concealed: true,
+        zone: 'inWallFloor',
+      });
+    }
+    const mFaceplates = this._mergeNormalizedGeos(faceplateGeos);
+    if (mFaceplates) {
+      addMepObj(
+        'electric',
+        new THREE.Mesh(mFaceplates, makeMepMat(0xf8fafc, { roughness: 0.28, metalness: 0.05, emissiveIntensity: 0.10 })),
+        { concealed: false, zone: 'exposed' }
+      );
+    }
+    const mAccents = this._mergeNormalizedGeos(rockerAccentGeos);
+    if (mAccents) {
+      addMepObj(
+        'electric',
+        new THREE.Mesh(mAccents, makeMepMat(0xd97706, { roughness: 0.35, metalness: 0.2, emissiveIntensity: 0.18 })),
+        { concealed: false, zone: 'exposed' }
+      );
+    }
+
+    // 2. Chiếu sáng âm trần & Tuyến ống PVC Ø20 đi âm trần/âm tường xuống công tắc (lighting)
     ensureMepGroup('lighting');
-    addLineRuns(
+    addPartitionedRuns(
       'lighting',
       elecRuns.filter((r) => r.circuitType === 'LIGHT'),
-      0xfff3c8
+      0xeab308,
+      0.010,
+      0.020,
+      { emissiveIntensity: 0.16 }
     );
-    const lightGeos = [];
+    const lightTrimGeos = [];
+    const lightLensGeos = [];
     elecDevices
-      .filter((d) => /LED|DOWNLIGHT|LIGHT/i.test(d.kind || ''))
+      .filter((d) => /LED|DOWNLIGHT|LIGHT|PENDANT/i.test(d.kind || ''))
       .forEach((d) => {
         const p = toWorldPt(d.posM);
-        const disc = new THREE.CylinderGeometry(0.09, 0.09, 0.04, 8);
-        disc.translate(p.x, p.y, p.z);
-        lightGeos.push(disc);
+        const trim = new THREE.CylinderGeometry(0.075, 0.075, 0.022, 14);
+        trim.translate(p.x, p.y, p.z);
+        lightTrimGeos.push(trim);
+        const lens = new THREE.CylinderGeometry(0.055, 0.055, 0.008, 12);
+        lens.translate(p.x, p.y - 0.01, p.z);
+        lightLensGeos.push(lens);
       });
-    const mergedLights = this._mergeNormalizedGeos(lightGeos);
-    if (mergedLights) {
-      addMepObj('lighting', new THREE.Mesh(mergedLights, makeMepMat(0xfff3c8, { emissiveIntensity: 0.6 })));
+    const mLightTrims = this._mergeNormalizedGeos(lightTrimGeos);
+    if (mLightTrims) {
+      addMepObj(
+        'lighting',
+        new THREE.Mesh(mLightTrims, makeMepMat(0xe2e8f0, { roughness: 0.32, metalness: 0.25, emissiveIntensity: 0.06 })),
+        { concealed: false, zone: 'exposed' }
+      );
+    }
+    const mLightLens = this._mergeNormalizedGeos(lightLensGeos);
+    if (mLightLens) {
+      addMepObj(
+        'lighting',
+        new THREE.Mesh(mLightLens, makeMepMat(0xfef3c7, { emissiveIntensity: 0.65, roughness: 0.15 })),
+        { concealed: false, zone: 'exposed' }
+      );
     }
 
-    // 3. Cấp nước + Bể ngầm + Bồn mái + Bơm + NLMT + Hộp kỹ thuật ướt (waterSupply)
+    // 3. Cấp nước PPR PN16/PN20 đúng tỷ lệ thật + Bể nước ngầm mặt cắt + Bồn Inox mái + NLMT (waterSupply)
     ensureMepGroup('waterSupply');
-    addCylRuns(
+    addPartitionedRuns(
       'waterSupply',
       mepRuns.filter((r) => /CW|WATER|BOOST|PUMP/i.test(r.system || '')),
-      0x38bdf8,
-      0.028,
-      0.75
+      0x0284c7,
+      0.012,
+      0.025
     );
-    addCylRuns(
+    addPartitionedRuns(
       'waterSupply',
       mepRuns.filter((r) => /\bHW/i.test(r.system || '')),
-      0xef4444,
-      0.024,
-      0.72
+      0xdc2626,
+      0.011,
+      0.022
     );
-    const tankGeos = [];
+
+    const ugShellGeos = [];
+    const ugWaterGeos = [];
+    const ugHatchGeos = [];
     const roofTankMetalGeos = [];
+    const roofCradleGeos = [];
     const pumpGeos = [];
-    const solarGeos = [];
+    const solarDrumGeos = [];
+    const solarTubeGeos = [];
+    const wcHeaterGeos = [];
+
     mepEquip.forEach((eq) => {
       const k = String(eq.kind || '').toUpperCase();
       const p = toWorldPt(eq.posM);
@@ -2782,57 +3158,139 @@ export class House3DEngine {
       const by = Math.max(0.24, sz[2] || 0.6);
       const bz = Math.max(0.24, (sz[1] || 0.6) * szRatio);
       if (k === 'UNDERGROUND_TANK') {
-        const g = new THREE.BoxGeometry(bx, by, bz);
-        g.translate(p.x, p.y, p.z);
-        tankGeos.push(g);
+        const wt = 0.10;
+        const base = new THREE.BoxGeometry(bx, wt, bz);
+        base.translate(p.x, p.y - by * 0.5 + wt * 0.5, p.z);
+        ugShellGeos.push(base);
+        const backW = new THREE.BoxGeometry(bx, by, wt);
+        backW.translate(p.x, p.y, p.z - bz * 0.5 + wt * 0.5);
+        ugShellGeos.push(backW);
+        const leftW = new THREE.BoxGeometry(wt, by, bz);
+        leftW.translate(p.x - bx * 0.5 + wt * 0.5, p.y, p.z);
+        ugShellGeos.push(leftW);
+        const rightW = new THREE.BoxGeometry(wt, by, bz);
+        rightW.translate(p.x + bx * 0.5 - wt * 0.5, p.y, p.z);
+        ugShellGeos.push(rightW);
+        const lid = new THREE.BoxGeometry(bx, wt * 0.8, bz);
+        lid.translate(p.x, p.y + by * 0.5 - wt * 0.4, p.z);
+        ugShellGeos.push(lid);
+        // Internal clean water volume visible inside cutaway cistern
+        const water = new THREE.BoxGeometry(bx - wt * 2.1, by * 0.66, bz - wt * 1.4);
+        water.translate(p.x, p.y - by * 0.5 + wt + by * 0.33, p.z + wt * 0.25);
+        ugWaterGeos.push(water);
+        // Inspection hatch collar rising to ground datum
+        const hatchH = Math.max(0.08, -0.02 - (p.y + by * 0.5));
+        const hatch = new THREE.BoxGeometry(0.52, hatchH, 0.52);
+        hatch.translate(p.x - bx * 0.22, p.y + by * 0.5 + hatchH * 0.5, p.z);
+        ugHatchGeos.push(hatch);
       } else if (k === 'ROOF_TANK') {
-        const cyl = new THREE.CylinderGeometry(Math.min(bx, bz) * 0.45, Math.min(bx, bz) * 0.45, by * 0.88, 16);
-        cyl.translate(p.x, p.y + 0.05, p.z);
+        const rad = Math.min(by, bz) * 0.44;
+        const tankLen = Math.max(1.05, bx * 0.96);
+        const cyl = new THREE.CylinderGeometry(rad, rad, tankLen, 20);
+        cyl.rotateZ(Math.PI / 2);
+        cyl.translate(p.x, p.y + 0.08, p.z);
         roofTankMetalGeos.push(cyl);
+        const stand = new THREE.BoxGeometry(tankLen * 0.82, 0.18, rad * 1.55);
+        stand.translate(p.x, p.y - rad + 0.02, p.z);
+        roofCradleGeos.push(stand);
       } else if (k === 'TRANSFER_PUMP' || k === 'BOOSTER_PUMP') {
-        const g = new THREE.CylinderGeometry(0.14, 0.14, 0.28, 12);
-        g.rotateZ(Math.PI / 2);
-        g.translate(p.x, p.y, p.z);
-        pumpGeos.push(g);
+        const motor = new THREE.CylinderGeometry(0.095, 0.095, 0.24, 12);
+        motor.rotateZ(Math.PI / 2);
+        motor.translate(p.x, p.y, p.z);
+        pumpGeos.push(motor);
+        const base = new THREE.BoxGeometry(0.28, 0.04, 0.18);
+        base.translate(p.x, p.y - 0.10, p.z);
+        pumpGeos.push(base);
       } else if (k === 'SOLAR_HEATER') {
-        const drum = new THREE.CylinderGeometry(0.22, 0.22, Math.max(0.9, bx * 0.72), 14);
+        const drumLen = Math.max(1.0, bx * 0.88);
+        const drum = new THREE.CylinderGeometry(0.19, 0.19, drumLen, 16);
         drum.rotateZ(Math.PI / 2);
-        drum.translate(p.x, p.y + by * 0.25, p.z - bz * 0.22);
-        solarGeos.push(drum);
-        const panel = new THREE.BoxGeometry(Math.max(0.9, bx * 0.78), 0.09, Math.max(0.7, bz * 0.68));
-        panel.rotateX(0.32);
-        panel.translate(p.x, p.y - 0.08, p.z + bz * 0.1);
-        solarGeos.push(panel);
+        drum.translate(p.x, p.y + by * 0.26, p.z - bz * 0.24);
+        solarDrumGeos.push(drum);
+        const nTubes = 10;
+        for (let ti = 0; ti < nTubes; ti += 1) {
+          const tx = p.x - drumLen * 0.42 + (drumLen * 0.84) * (ti / (nTubes - 1));
+          const tube = this._makeSegmentCylinderGeo(
+            new THREE.Vector3(tx, p.y + by * 0.20, p.z - bz * 0.16),
+            new THREE.Vector3(tx, p.y - by * 0.26, p.z + bz * 0.36),
+            0.026,
+            8
+          );
+          if (tube) solarTubeGeos.push(tube);
+        }
       } else if (k === 'WATER_HEATER_WC') {
-        const g = new THREE.BoxGeometry(bx, by, bz);
+        const g = new THREE.BoxGeometry(Math.min(0.46, bx), Math.min(0.32, by), Math.min(0.30, bz));
         g.translate(p.x, p.y, p.z);
-        solarGeos.push(g);
+        wcHeaterGeos.push(g);
       }
     });
-    const mergedTanks = this._mergeNormalizedGeos(tankGeos);
-    if (mergedTanks) {
+
+    const mUgShell = this._mergeNormalizedGeos(ugShellGeos);
+    if (mUgShell) {
       addMepObj(
         'waterSupply',
-        new THREE.Mesh(mergedTanks, makeMepMat(0x0284c7, { transparent: true, opacity: 0.72, emissiveIntensity: 0.35 }))
+        new THREE.Mesh(mUgShell, makeMepMat(0x64748b, { roughness: 0.88, metalness: 0.04, transparent: true, opacity: 0.78, emissiveIntensity: 0.04 })),
+        { concealed: true, zone: 'underground' }
       );
     }
-    const mergedRoofTank = this._mergeNormalizedGeos(roofTankMetalGeos);
+    const mUgWater = this._mergeNormalizedGeos(ugWaterGeos);
+    if (mUgWater) {
+      addMepObj(
+        'waterSupply',
+        new THREE.Mesh(mUgWater, makeMepMat(0x0ea5e9, { roughness: 0.12, metalness: 0.05, transparent: true, opacity: 0.52, depthWrite: false, emissiveIntensity: 0.15 })),
+        { concealed: true, zone: 'underground' }
+      );
+    }
+    const mUgHatch = this._mergeNormalizedGeos(ugHatchGeos);
+    if (mUgHatch) {
+      addMepObj(
+        'waterSupply',
+        new THREE.Mesh(mUgHatch, makeMepMat(0x334155, { roughness: 0.65, metalness: 0.35, emissiveIntensity: 0.05 })),
+        { concealed: true, zone: 'underground' }
+      );
+    }
+    const mergedRoofTank = this._mergeNormalizedGeos([...roofTankMetalGeos, ...solarDrumGeos]);
     if (mergedRoofTank) {
       addMepObj(
         'waterSupply',
-        new THREE.Mesh(mergedRoofTank, makeMepMat(0x38bdf8, { metalness: 0.55, roughness: 0.25, emissiveIntensity: 0.32 }))
+        new THREE.Mesh(mergedRoofTank, makeMepMat(0xdbe4ee, { metalness: 0.84, roughness: 0.20, emissiveIntensity: 0.05 })),
+        { concealed: false, zone: 'exposed' }
+      );
+    }
+    const mergedRoofCradle = this._mergeNormalizedGeos(roofCradleGeos);
+    if (mergedRoofCradle) {
+      addMepObj(
+        'waterSupply',
+        new THREE.Mesh(mergedRoofCradle, makeMepMat(0x475569, { metalness: 0.7, roughness: 0.35, emissiveIntensity: 0.04 })),
+        { concealed: false, zone: 'exposed' }
+      );
+    }
+    const mergedSolarTubes = this._mergeNormalizedGeos(solarTubeGeos);
+    if (mergedSolarTubes) {
+      addMepObj(
+        'waterSupply',
+        new THREE.Mesh(mergedSolarTubes, makeMepMat(0x1e293b, { metalness: 0.55, roughness: 0.16, emissiveIntensity: 0.08 })),
+        { concealed: false, zone: 'exposed' }
       );
     }
     const mergedPumps = this._mergeNormalizedGeos(pumpGeos);
     if (mergedPumps) {
-      addMepObj('waterSupply', new THREE.Mesh(mergedPumps, makeMepMat(0xf59e0b, { emissiveIntensity: 0.55 })));
+      addMepObj(
+        'waterSupply',
+        new THREE.Mesh(mergedPumps, makeMepMat(0x0f766e, { metalness: 0.45, roughness: 0.35, emissiveIntensity: 0.12 })),
+        { concealed: false, zone: 'exposed' }
+      );
     }
-    const mergedSolar = this._mergeNormalizedGeos(solarGeos);
-    if (mergedSolar) {
-      addMepObj('waterSupply', new THREE.Mesh(mergedSolar, makeMepMat(0xf97316, { emissiveIntensity: 0.45 })));
+    const mergedWcHeater = this._mergeNormalizedGeos(wcHeaterGeos);
+    if (mergedWcHeater) {
+      addMepObj(
+        'waterSupply',
+        new THREE.Mesh(mergedWcHeater, makeMepMat(0xf8fafc, { roughness: 0.26, metalness: 0.08, emissiveIntensity: 0.06 })),
+        { concealed: false, zone: 'exposed' }
+      );
     }
 
-    // 3b. Recognizable 3D Sanitary Fixtures (Bồn cầu, Lavabo, Vòi sen, Bồn tắm, Chậu bếp) + Pipe Fittings!
+    // 3b. Exposed 3D Sanitary Fixtures (Bồn cầu, Lavabo, Vòi sen, Bồn tắm, Chậu bếp)
     const ceramicGeos = [];
     const chromeGeos = [];
     const cabinetGeos = [];
@@ -2851,30 +3309,30 @@ export class House3DEngine {
         addPart(ceramicGeos, new THREE.CylinderGeometry(0.15, 0.12, 0.38, 12), 0, 0.19, 0.08);
         addPart(ceramicGeos, new THREE.CylinderGeometry(0.19, 0.16, 0.14, 14), 0, 0.41, 0.08);
         addPart(ceramicGeos, new THREE.BoxGeometry(0.36, 0.42, 0.18), 0, 0.58, -0.18);
-        addPart(chromeGeos, new THREE.CylinderGeometry(0.035, 0.035, 0.03, 10), 0, 0.80, -0.18);
+        addPart(chromeGeos, new THREE.CylinderGeometry(0.03, 0.03, 0.025, 10), 0, 0.80, -0.18);
       } else if (wf.kind === 'BASIN') {
         addPart(cabinetGeos, new THREE.BoxGeometry(0.58, 0.46, 0.42), 0, 0.54, 0);
         addPart(ceramicGeos, new THREE.BoxGeometry(0.60, 0.12, 0.44), 0, 0.82, 0);
-        addPart(chromeGeos, new THREE.CylinderGeometry(0.02, 0.02, 0.22, 8), 0, 0.96, -0.14);
-        addPart(chromeGeos, new THREE.BoxGeometry(0.04, 0.03, 0.14), 0, 1.05, -0.08);
+        addPart(chromeGeos, new THREE.CylinderGeometry(0.018, 0.018, 0.20, 8), 0, 0.95, -0.14);
+        addPart(chromeGeos, new THREE.BoxGeometry(0.035, 0.025, 0.13), 0, 1.04, -0.08);
       } else if (wf.kind === 'SHOWER') {
         const sw = Math.min(0.88, Math.max(0.72, (wf.sizeM?.[0] || 0.85) * sxRatio));
         const sd = Math.min(0.88, Math.max(0.72, (wf.sizeM?.[1] || 0.85) * szRatio));
-        addPart(ceramicGeos, new THREE.BoxGeometry(sw, 0.08, sd), 0, 0.04, 0);
-        addPart(chromeGeos, new THREE.CylinderGeometry(0.022, 0.022, 1.05, 8), 0, 1.56, -sd * 0.34);
-        addPart(chromeGeos, new THREE.BoxGeometry(0.24, 0.055, 0.07), 0, 1.05, -sd * 0.34);
-        addPart(chromeGeos, new THREE.CylinderGeometry(0.14, 0.14, 0.03, 14), 0, 2.08, -sd * 0.08);
-        addPart(chromeGeos, new THREE.BoxGeometry(0.03, 0.03, 0.30), 0, 2.09, -sd * 0.20);
-        addPart(glassShowerGeos, new THREE.BoxGeometry(0.025, 1.95, sd * 0.92), sw * 0.48, 1.02, 0);
+        addPart(ceramicGeos, new THREE.BoxGeometry(sw, 0.06, sd), 0, 0.03, 0);
+        addPart(chromeGeos, new THREE.CylinderGeometry(0.016, 0.016, 1.05, 8), 0, 1.56, -sd * 0.34);
+        addPart(chromeGeos, new THREE.BoxGeometry(0.22, 0.048, 0.06), 0, 1.05, -sd * 0.34);
+        addPart(chromeGeos, new THREE.CylinderGeometry(0.13, 0.13, 0.022, 14), 0, 2.08, -sd * 0.08);
+        addPart(chromeGeos, new THREE.BoxGeometry(0.024, 0.024, 0.28), 0, 2.09, -sd * 0.20);
+        addPart(glassShowerGeos, new THREE.BoxGeometry(0.02, 1.95, sd * 0.92), sw * 0.48, 1.02, 0);
       } else if (wf.kind === 'BATHTUB') {
         addPart(ceramicGeos, new THREE.BoxGeometry(1.55, 0.56, 0.72), 0, 0.28, 0);
-        addPart(chromeGeos, new THREE.CylinderGeometry(0.025, 0.025, 0.26, 8), 0, 0.68, -0.28);
+        addPart(chromeGeos, new THREE.CylinderGeometry(0.022, 0.022, 0.24, 8), 0, 0.68, -0.28);
       } else if (wf.kind === 'KITCHEN') {
         const kw = Math.min(2.2, Math.max(1.2, (wf.sizeM?.[0] || 1.8) * sxRatio));
         addPart(cabinetGeos, new THREE.BoxGeometry(kw, 0.82, 0.56), 0, 0.41, 0);
-        addPart(ceramicGeos, new THREE.BoxGeometry(kw + 0.04, 0.05, 0.60), 0, 0.84, 0);
-        addPart(chromeGeos, new THREE.BoxGeometry(0.76, 0.06, 0.44), 0, 0.85, 0);
-        addPart(chromeGeos, new THREE.CylinderGeometry(0.022, 0.022, 0.32, 8), 0, 1.02, -0.20);
+        addPart(ceramicGeos, new THREE.BoxGeometry(kw + 0.04, 0.045, 0.60), 0, 0.84, 0);
+        addPart(chromeGeos, new THREE.BoxGeometry(0.74, 0.05, 0.42), 0, 0.85, 0);
+        addPart(chromeGeos, new THREE.CylinderGeometry(0.018, 0.018, 0.30, 8), 0, 1.01, -0.20);
       }
     });
     const mergedCeramic = this._mergeNormalizedGeos(ceramicGeos);
@@ -2883,14 +3341,9 @@ export class House3DEngine {
         'waterSupply',
         new THREE.Mesh(
           mergedCeramic,
-          new THREE.MeshStandardMaterial({
-            color: 0xf8fafc,
-            emissive: 0xe2e8f0,
-            emissiveIntensity: 0.32,
-            roughness: 0.18,
-            metalness: 0.08,
-          })
-        )
+          new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.16, metalness: 0.04 })
+        ),
+        { concealed: false, zone: 'exposed' }
       );
     }
     const mergedChrome = this._mergeNormalizedGeos(chromeGeos);
@@ -2899,14 +3352,9 @@ export class House3DEngine {
         'waterSupply',
         new THREE.Mesh(
           mergedChrome,
-          new THREE.MeshStandardMaterial({
-            color: 0xe2e8f0,
-            emissive: 0x94a3b8,
-            emissiveIntensity: 0.35,
-            roughness: 0.18,
-            metalness: 0.85,
-          })
-        )
+          new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.18, metalness: 0.86 })
+        ),
+        { concealed: false, zone: 'exposed' }
       );
     }
     const mergedCab = this._mergeNormalizedGeos(cabinetGeos);
@@ -2915,14 +3363,9 @@ export class House3DEngine {
         'waterSupply',
         new THREE.Mesh(
           mergedCab,
-          new THREE.MeshStandardMaterial({
-            color: 0xcbd5e1,
-            emissive: 0x64748b,
-            emissiveIntensity: 0.18,
-            roughness: 0.55,
-            metalness: 0.1,
-          })
-        )
+          new THREE.MeshStandardMaterial({ color: 0xc8b7a6, roughness: 0.58, metalness: 0.05 })
+        ),
+        { concealed: false, zone: 'exposed' }
       );
     }
     const mergedShowerGlass = this._mergeNormalizedGeos(glassShowerGeos);
@@ -2932,47 +3375,65 @@ export class House3DEngine {
         new THREE.Mesh(
           mergedShowerGlass,
           new THREE.MeshStandardMaterial({
-            color: 0xbae6fd,
-            emissive: 0x38bdf8,
-            emissiveIntensity: 0.15,
+            color: 0xdbeafe,
             transparent: true,
-            opacity: 0.32,
+            opacity: 0.30,
             depthWrite: false,
-            roughness: 0.1,
+            roughness: 0.08,
           })
-        )
+        ),
+        { concealed: false, zone: 'exposed' }
       );
     }
 
-    // 3c. Pipe Elbows / Tees / Valves (visible 3D connectors proving 0mm continuity)
+    // 3c. True-Scale Pipe Fittings, Angle Valves, Masonry Technical Shafts & Slab Penetration Sleeves
     const cwFitGeos = [];
     const hwFitGeos = [];
+    const valveChromeGeos = [];
     const drainFitGeos = [];
     (cm.mepFittings || []).forEach((ft) => {
       const p = toWorldPt(ft.posM);
-      const isValve = /VALVE/i.test(ft.kind || '');
-      const rad = isValve ? 0.044 : 0.032;
+      const kindU = String(ft.kind || '').toUpperCase();
+      const sys = String(ft.system || '').toUpperCase();
+      if (kindU.includes('ANGLE_VALVE')) {
+        const vg = new THREE.CylinderGeometry(0.018, 0.018, 0.042, 8);
+        vg.rotateX(Math.PI / 2);
+        vg.translate(p.x, p.y, p.z);
+        valveChromeGeos.push(vg);
+        return;
+      }
+      const isDrain = /SOIL|GREY|VENT|DRAIN|SEWER/.test(sys);
+      const rad = isDrain ? 0.042 : kindU.includes('VALVE') ? 0.024 : 0.018;
       const g = new THREE.SphereGeometry(rad, 8, 6);
       g.translate(p.x, p.y, p.z);
-      const sys = String(ft.system || '').toUpperCase();
       if (sys.startsWith('HW')) hwFitGeos.push(g);
-      else if (/SOIL|GREY|VENT|DRAIN|SEWER/.test(sys)) drainFitGeos.push(g);
+      else if (isDrain) drainFitGeos.push(g);
       else cwFitGeos.push(g);
     });
     const mCwFit = this._mergeNormalizedGeos(cwFitGeos);
-    if (mCwFit) addMepObj('waterSupply', new THREE.Mesh(mCwFit, makeMepMat(0x7dd3fc, { emissiveIntensity: 0.55 })));
+    if (mCwFit) addMepObj('waterSupply', new THREE.Mesh(mCwFit, makeMepMat(0x0369a1)), { concealed: true, zone: 'inWallFloor' });
     const mHwFit = this._mergeNormalizedGeos(hwFitGeos);
-    if (mHwFit) addMepObj('waterSupply', new THREE.Mesh(mHwFit, makeMepMat(0xfca5a5, { emissiveIntensity: 0.55 })));
+    if (mHwFit) addMepObj('waterSupply', new THREE.Mesh(mHwFit, makeMepMat(0xb91c1c)), { concealed: true, zone: 'inWallFloor' });
+    const mValves = this._mergeNormalizedGeos(valveChromeGeos);
+    if (mValves) {
+      addMepObj(
+        'waterSupply',
+        new THREE.Mesh(mValves, new THREE.MeshStandardMaterial({ color: 0xe2e8f0, metalness: 0.85, roughness: 0.2 })),
+        { concealed: false, zone: 'exposed' }
+      );
+    }
     const mDrFit = this._mergeNormalizedGeos(drainFitGeos);
-    if (mDrFit) addMepObj('waterDrain', new THREE.Mesh(mDrFit, makeMepMat(0xfdba74, { emissiveIntensity: 0.45 })));
+    if (mDrFit) addMepObj('waterDrain', new THREE.Mesh(mDrFit, makeMepMat(0x9a3412)), { concealed: true, zone: 'ceilingShaft' });
+
+    // Masonry Technical Shaft Housing (Hộp kỹ thuật xây gạch bao quanh các trục ống đứng)
     const wetShaftGeos = [];
     shafts
-      .filter((sh) => /WET/i.test(sh.id || ''))
+      .filter((sh) => !/EXHAUST|HVAC/i.test(sh.id || ''))
       .forEach((sh) => {
-        const [rx, ry, rw, rd] = sh.rectM || [0.2, 8.15, 0.55, 0.3];
-        const h = totalH + 1.2;
-        const p = toWorld(rx + rw / 2, ry + rd / 2, h / 2 - 0.2);
-        const box = new THREE.BoxGeometry(rw * sxRatio, h, rd * szRatio);
+        const [rx, ry, rw, rd] = sh.rectM || [0.2, 7.55, 0.5, 0.32];
+        const h = totalH + 0.45;
+        const p = toWorld(rx + rw / 2, ry + rd / 2, h / 2 - 0.15);
+        const box = new THREE.BoxGeometry(Math.max(0.32, rw * sxRatio), h, Math.max(0.26, rd * szRatio));
         box.translate(p.x, p.y, p.z);
         wetShaftGeos.push(box);
       });
@@ -2982,63 +3443,154 @@ export class House3DEngine {
         'waterSupply',
         new THREE.Mesh(
           mergedWetShaft,
-          makeMepMat(0x38bdf8, { transparent: true, opacity: 0.22, depthWrite: false, emissiveIntensity: 0.25 })
-        )
+          new THREE.MeshStandardMaterial({
+            color: 0x94a3b8,
+            roughness: 0.85,
+            transparent: true,
+            opacity: 0.16,
+            depthWrite: false,
+          })
+        ),
+        { concealed: true, zone: 'ceilingShaft' }
+      );
+      const shaftEdges = new THREE.LineSegments(
+        new THREE.EdgesGeometry(mergedWetShaft),
+        new THREE.LineBasicMaterial({ color: 0x64748b, transparent: true, opacity: 0.42 })
+      );
+      addMepObj('waterSupply', shaftEdges, { concealed: true, zone: 'ceilingShaft' });
+    }
+
+    // Galvanized Steel Slab Sleeves (Ống lồng xuyên sàn BTCT chống thấm & chặn lửa)
+    const sleeveGeos = [];
+    sleeves.forEach((slv) => {
+      const posMm = slv.pos_mm || slv.posMm;
+      if (!Array.isArray(posMm) || posMm.length < 3 || slv.kind === 'SHAFT_OPENING') return;
+      const p = toWorld(posMm[0] / 1000, posMm[1] / 1000, posMm[2] / 1000 - 0.07);
+      const rSlv = Math.max(0.045, (Number(slv.sleeve_dn_mm || slv.sleeveDnMm || 130) / 1000) * 0.5);
+      const cyl = new THREE.CylinderGeometry(rSlv, rSlv, 0.16, 12);
+      cyl.translate(p.x, p.y, p.z);
+      sleeveGeos.push(cyl);
+    });
+    const mSleeves = this._mergeNormalizedGeos(sleeveGeos);
+    if (mSleeves) {
+      addMepObj(
+        'waterDrain',
+        new THREE.Mesh(mSleeves, makeMepMat(0x94a3b8, { metalness: 0.72, roughness: 0.28, emissiveIntensity: 0.06 })),
+        { concealed: true, zone: 'ceilingShaft' }
       );
     }
 
-    // 4. Thoát nước + Bể tự hoại 3 ngăn + Hố ga + Tách trục Phân / Xám / Thông hơi (waterDrain)
+    // 4. Thoát nước uPVC dốc 2% + Bể tự hoại 3 ngăn mặt cắt (50% Chứa / 25% Lắng / 25% Lọc) + Hố ga (waterDrain)
     ensureMepGroup('waterDrain');
-    addCylRuns(
+    addPartitionedRuns(
       'waterDrain',
       mepRuns.filter((r) => /SOIL/i.test(r.system || '')),
-      0xea580c,
-      0.042,
-      0.68
+      0xc2410c,
+      0.036,
+      0.110
     );
-    addCylRuns(
+    addPartitionedRuns(
       'waterDrain',
       mepRuns.filter((r) => /GREY|DRAIN|GREASE|SEWER|RAIN/i.test(r.system || '') && !/SOIL/i.test(r.system || '')),
-      0x34d399,
-      0.032,
-      0.65
+      0x0f766e,
+      0.026,
+      0.090
     );
-    addCylRuns(
+    addPartitionedRuns(
       'waterDrain',
       mepRuns.filter((r) => /VENT/i.test(r.system || '')),
-      0xa3e635,
-      0.024,
-      0.62
+      0x4d7c0f,
+      0.020,
+      0.060
     );
-    const septicGeos = [];
+
+    const septicOuterGeos = [];
+    const septicBaffleGeos = [];
+    const manholeLidGeos = [];
     mepEquip
       .filter((eq) => eq.kind === 'SEPTIC_TANK' || eq.kind === 'MANHOLE')
       .forEach((eq) => {
         const p = toWorldPt(eq.posM);
-        const sz = eq.sizeM || [1.2, 1.0, 1.2];
-        const g = new THREE.BoxGeometry(Math.max(0.5, (sz[0] || 1.2) * sxRatio), Math.max(0.5, sz[2] || 1.0), Math.max(0.5, (sz[1] || 1.2) * szRatio));
-        g.translate(p.x, p.y, p.z);
-        septicGeos.push(g);
+        const sz = eq.sizeM || [1.8, 1.1, 1.3];
+        const sx = Math.max(0.55, (sz[0] || 1.2) * sxRatio);
+        const sy = Math.max(0.55, sz[2] || 1.0);
+        const szd = Math.max(0.55, (sz[1] || 1.1) * szRatio);
+        if (eq.kind === 'SEPTIC_TANK') {
+          const wt = 0.09;
+          // Cutaway concrete septic chamber (open front face so 3 internal chambers & baffles are clearly visible!)
+          const floorB = new THREE.BoxGeometry(sx, wt, szd);
+          floorB.translate(p.x, p.y - sy * 0.5 + wt * 0.5, p.z);
+          septicOuterGeos.push(floorB);
+          const backB = new THREE.BoxGeometry(sx, sy, wt);
+          backB.translate(p.x, p.y, p.z - szd * 0.5 + wt * 0.5);
+          septicOuterGeos.push(backB);
+          const leftB = new THREE.BoxGeometry(wt, sy, szd);
+          leftB.translate(p.x - sx * 0.5 + wt * 0.5, p.y, p.z);
+          septicOuterGeos.push(leftB);
+          const rightB = new THREE.BoxGeometry(wt, sy, szd);
+          rightB.translate(p.x + sx * 0.5 - wt * 0.5, p.y, p.z);
+          septicOuterGeos.push(rightB);
+          const topLid = new THREE.BoxGeometry(sx, wt * 0.85, szd);
+          topLid.translate(p.x, p.y + sy * 0.5 - wt * 0.42, p.z);
+          septicOuterGeos.push(topLid);
+          // 2 Internal baffle walls dividing 50% Settling (Chứa) / 25% Clarification (Lắng) / 25% Filter (Lọc)
+          const b1 = new THREE.BoxGeometry(wt * 0.9, sy * 0.82, szd - wt * 1.6);
+          b1.translate(p.x, p.y - sy * 0.04, p.z);
+          septicBaffleGeos.push(b1);
+          const b2 = new THREE.BoxGeometry(wt * 0.9, sy * 0.78, szd - wt * 1.6);
+          b2.translate(p.x + sx * 0.25, p.y - sy * 0.06, p.z);
+          septicBaffleGeos.push(b2);
+          // 2 Desludging manhole covers
+          [-sx * 0.24, sx * 0.36].forEach((ox) => {
+            const lid = new THREE.CylinderGeometry(0.18, 0.18, 0.06, 12);
+            lid.translate(p.x + ox, p.y + sy * 0.5 + 0.03, p.z);
+            manholeLidGeos.push(lid);
+          });
+        } else {
+          const mhBox = new THREE.BoxGeometry(sx, sy, szd);
+          mhBox.translate(p.x, p.y, p.z);
+          septicOuterGeos.push(mhBox);
+          const grate = new THREE.BoxGeometry(sx * 0.84, 0.05, szd * 0.84);
+          grate.translate(p.x, Math.max(p.y + sy * 0.5 + 0.02, -0.03), p.z);
+          manholeLidGeos.push(grate);
+        }
       });
-    const mergedSeptic = this._mergeNormalizedGeos(septicGeos);
-    if (mergedSeptic) {
+    const mSepticOuter = this._mergeNormalizedGeos(septicOuterGeos);
+    if (mSepticOuter) {
       addMepObj(
         'waterDrain',
-        new THREE.Mesh(mergedSeptic, makeMepMat(0xd97706, { transparent: true, opacity: 0.72, emissiveIntensity: 0.32 }))
+        new THREE.Mesh(mSepticOuter, makeMepMat(0x78716c, { roughness: 0.9, metalness: 0.03, transparent: true, opacity: 0.76, emissiveIntensity: 0.05 })),
+        { concealed: true, zone: 'underground' }
+      );
+    }
+    const mSepticBaffles = this._mergeNormalizedGeos(septicBaffleGeos);
+    if (mSepticBaffles) {
+      addMepObj(
+        'waterDrain',
+        new THREE.Mesh(mSepticBaffles, makeMepMat(0xa8a29e, { roughness: 0.85, metalness: 0.04, emissiveIntensity: 0.08 })),
+        { concealed: true, zone: 'underground' }
+      );
+    }
+    const mManholeLids = this._mergeNormalizedGeos(manholeLidGeos);
+    if (mManholeLids) {
+      addMepObj(
+        'waterDrain',
+        new THREE.Mesh(mManholeLids, makeMepMat(0x334155, { roughness: 0.55, metalness: 0.48, emissiveIntensity: 0.05 })),
+        { concealed: true, zone: 'underground' }
       );
     }
 
-    // 5. Điều hòa & Hút khói bếp (hvac)
+    // 5. Điều hòa treo tường đúng hướng tường & Ống đồng/ống gió âm trần (hvac)
     ensureMepGroup('hvac');
     const isHvacRun = (r) => /HVAC|EXHAUST/i.test(`${r.system || ''} ${r.subsystemId || ''}`);
-    addCylRuns('hvac', subRuns.filter(isHvacRun), 0x38e8d8, 0.055, 0.8);
+    addPartitionedRuns('hvac', subRuns.filter(isHvacRun), 0x0d9488, 0.028, 0.080);
     const exShaftGeos = [];
     shafts
       .filter((sh) => /EXHAUST|HVAC/i.test(sh.id || ''))
       .forEach((sh) => {
         const [rx, ry, rw, rd] = sh.rectM || [0.2, 15.85, 0.45, 0.45];
-        const h = totalH + 1.2;
-        const p = toWorld(rx + rw / 2, ry + rd / 2, h / 2 - 0.2);
+        const h = totalH + 0.6;
+        const p = toWorld(rx + rw / 2, ry + rd / 2, h / 2 - 0.15);
         const box = new THREE.BoxGeometry(rw * sxRatio, h, rd * szRatio);
         box.translate(p.x, p.y, p.z);
         exShaftGeos.push(box);
@@ -3049,53 +3601,91 @@ export class House3DEngine {
         'hvac',
         new THREE.Mesh(
           mergedExShaft,
-          makeMepMat(0x38e8d8, { transparent: true, opacity: 0.22, depthWrite: false, emissiveIntensity: 0.25 })
-        )
+          makeMepMat(0x14b8a6, { transparent: true, opacity: 0.18, depthWrite: false, emissiveIntensity: 0.08 })
+        ),
+        { concealed: true, zone: 'ceilingShaft' }
       );
     }
-    const hvacDevGeos = [];
+    const hvacBodyGeos = [];
+    const hvacVaneGeos = [];
     elecDevices
       .filter((d) => /AC_|EXHAUST/i.test(d.kind || ''))
       .forEach((d) => {
         const p = toWorldPt(d.posM);
-        const box = new THREE.BoxGeometry(0.72, 0.26, 0.24);
-        box.translate(p.x, p.y, p.z);
-        hvacDevGeos.push(box);
+        if (/EXHAUST/i.test(d.kind || '')) {
+          const grille = new THREE.BoxGeometry(0.24, 0.03, 0.24);
+          grille.translate(p.x, p.y, p.z);
+          hvacBodyGeos.push(grille);
+        } else if (d.unitType === 'cassette') {
+          const cas = new THREE.BoxGeometry(0.62, 0.06, 0.62);
+          cas.translate(p.x, p.y, p.z);
+          hvacBodyGeos.push(cas);
+        } else {
+          const yaw = this._wallNormalYaw(d.wallNormal);
+          const body = new THREE.BoxGeometry(0.86, 0.27, 0.21);
+          body.rotateY(yaw);
+          body.translate(p.x, p.y, p.z);
+          hvacBodyGeos.push(body);
+          const vane = new THREE.BoxGeometry(0.76, 0.035, 0.02);
+          vane.translate(0, -0.09, 0.105);
+          vane.rotateY(yaw);
+          vane.translate(p.x, p.y, p.z);
+          hvacVaneGeos.push(vane);
+        }
       });
-    const mergedHvacDev = this._mergeNormalizedGeos(hvacDevGeos);
-    if (mergedHvacDev) {
-      addMepObj('hvac', new THREE.Mesh(mergedHvacDev, makeMepMat(0x6ee2e8)));
+    const mergedHvacBody = this._mergeNormalizedGeos(hvacBodyGeos);
+    if (mergedHvacBody) {
+      addMepObj(
+        'hvac',
+        new THREE.Mesh(mergedHvacBody, makeMepMat(0xf1f5f9, { roughness: 0.25, metalness: 0.06, emissiveIntensity: 0.06 })),
+        { concealed: false, zone: 'exposed' }
+      );
+    }
+    const mergedHvacVane = this._mergeNormalizedGeos(hvacVaneGeos);
+    if (mergedHvacVane) {
+      addMepObj(
+        'hvac',
+        new THREE.Mesh(mergedHvacVane, makeMepMat(0x0f766e, { roughness: 0.35, metalness: 0.2, emissiveIntensity: 0.14 })),
+        { concealed: false, zone: 'exposed' }
+      );
     }
 
-    // 6. Báo cháy & Điện nhẹ ELV (other)
+    // 6. Báo cháy & Điện nhẹ ELV âm tường/ốp trần (other)
     ensureMepGroup('other');
-    addCylRuns('other', subRuns.filter((r) => !isHvacRun(r)), 0xf97316, 0.028, 0.7);
+    addPartitionedRuns('other', subRuns.filter((r) => !isHvacRun(r)), 0xe11d48, 0.010, 0.020);
     const elvGeos = [];
     elvDevices.forEach((edv) => {
       const p = toWorldPt(edv.posM);
       const isRack = edv.kind === 'RACK_SWITCH';
-      const g = new THREE.BoxGeometry(isRack ? 0.42 : 0.14, isRack ? 0.52 : 0.08, isRack ? 0.34 : 0.14);
+      const isAp = edv.kind === 'WIFI_AP';
+      const g = isAp
+        ? new THREE.CylinderGeometry(0.085, 0.085, 0.028, 14)
+        : new THREE.BoxGeometry(isRack ? 0.36 : 0.086, isRack ? 0.44 : 0.086, isRack ? 0.22 : 0.02);
       g.translate(p.x, p.y, p.z);
       elvGeos.push(g);
     });
     const mergedElv = this._mergeNormalizedGeos(elvGeos);
     if (mergedElv) {
-      addMepObj('other', new THREE.Mesh(mergedElv, makeMepMat(0xa855f7, { emissiveIntensity: 0.55 })));
+      addMepObj(
+        'other',
+        new THREE.Mesh(mergedElv, makeMepMat(0x7c3aed, { roughness: 0.32, metalness: 0.18, emissiveIntensity: 0.16 })),
+        { concealed: false, zone: 'exposed' }
+      );
     }
 
-    // 7. Extra Multi-Volume Branch Pipes/Conduits (pool, koi pond, rooftop tank, outdoor lighting)
-    const wingColors = { waterSupply: 0x38bdf8, waterDrain: 0x34d399, lighting: 0xfff3c8 };
+    // 7. Extra Multi-Volume Branch Pipes/Conduits
+    const wingColors = { waterSupply: 0x0284c7, waterDrain: 0x0f766e, lighting: 0xeab308 };
     const wingGeosBySys = { waterSupply: [], waterDrain: [], lighting: [] };
     (bp?.wingMep?.pipes || []).forEach((pipe) => {
       const pts = pipe.pts || [];
-      const rad = Number(pipe.radius) || 0.03;
+      const rad = Math.min(0.032, Number(pipe.radius) || 0.018);
       const sys = wingGeosBySys[pipe.system] ? pipe.system : 'waterSupply';
       for (let i = 0; i < pts.length - 1; i += 1) {
         const g = this._makeSegmentCylinderGeo(
           new THREE.Vector3(pts[i][0], pts[i][1], pts[i][2]),
           new THREE.Vector3(pts[i + 1][0], pts[i + 1][1], pts[i + 1][2]),
           rad,
-          6
+          8
         );
         if (g) wingGeosBySys[sys].push(g);
       }
@@ -3104,223 +3694,369 @@ export class House3DEngine {
       const merged = this._mergeNormalizedGeos(geos);
       if (merged) {
         ensureMepGroup(sys);
-        addMepObj(sys, new THREE.Mesh(merged, makeMepMat(wingColors[sys])));
+        addMepObj(sys, new THREE.Mesh(merged, makeMepMat(wingColors[sys])), {
+          concealed: true,
+          zone: 'inWallFloor',
+        });
       }
     });
   }
 
   _buildStructuralFrame(houseW, houseL, floors, flH, foundationType) {
-    const addStructPart = (key, mesh) => {
+    this._rebuildSubterraneanDatum(houseW, houseL);
+
+    const addStructPart = (key, mesh, withEdges = false) => {
       mesh.userData.partId = `struct:${key}`;
+      mesh.userData.isConcealedStruct = true;
       if (!this.structuralGroups.has(key)) {
         const g = new THREE.Group();
         this.structuralGroups.set(key, g);
         this.structureRoot.add(g);
       }
-      this.structuralGroups.get(key).add(mesh);
+      const grp = this.structuralGroups.get(key);
+      grp.add(mesh);
       this._registerPartMesh(`struct:${key}`, mesh, false);
+      if (withEdges && mesh.geometry) {
+        const edges = new THREE.LineSegments(
+          new THREE.EdgesGeometry(mesh.geometry, 24),
+          new THREE.LineBasicMaterial({ color: 0x334155, transparent: true, opacity: 0.34 })
+        );
+        edges.position.copy(mesh.position);
+        edges.rotation.copy(mesh.rotation);
+        edges.userData.isConcealedStruct = true;
+        grp.add(edges);
+      }
     };
 
-    const mongMat = new THREE.MeshStandardMaterial({ color: 0xe6c38d, roughness: 0.45, metalness: 0.2 });
-    const colMat = new THREE.MeshStandardMaterial({ color: 0xf4d9ae, roughness: 0.38, metalness: 0.25 });
-    const beamMat = new THREE.MeshStandardMaterial({ color: 0xd9e3ec, roughness: 0.42, metalness: 0.22 });
+    const mongMat = new THREE.MeshStandardMaterial({ color: 0x7c8794, roughness: 0.86, metalness: 0.04 });
+    const colMat = new THREE.MeshStandardMaterial({ color: 0xb0bac6, roughness: 0.78, metalness: 0.05 });
+    const beamMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.80, metalness: 0.05 });
     const slabMat = new THREE.MeshStandardMaterial({
-      color: 0xadc2d4,
-      roughness: 0.5,
+      color: 0xcbd5e1,
+      roughness: 0.74,
+      metalness: 0.03,
       transparent: true,
       opacity: 0.42,
+      depthWrite: false,
     });
-    const roofStructMat = new THREE.MeshStandardMaterial({ color: 0xf7f5f0, roughness: 0.35, metalness: 0.3 });
+    const roofStructMat = new THREE.MeshStandardMaterial({
+      color: 0xdbe3ec,
+      roughness: 0.65,
+      metalness: 0.08,
+      transparent: true,
+      opacity: 0.72,
+    });
 
-    const xs = [-houseW / 2 + 0.22, houseW / 2 - 0.22];
-    const zs = [-houseL / 2 + 0.24, 0, houseL / 2 - 0.24];
+    const xs = [-houseW / 2 + 0.12, houseW / 2 - 0.12];
+    const zs = [-houseL / 2 + 0.16, 0, houseL / 2 - 0.16];
 
-    // Móng (Foundation pads / strip beams / deep piles)
+    // Móng ngầm + Cổ cột móng + Đà kiềng BTCT dưới cốt ±0.000
     if (foundationType === 'coc') {
       xs.forEach((x) =>
         zs.forEach((z) => {
-          const cap = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.45, 0.9), mongMat);
-          cap.position.set(x, -0.25, z);
-          addStructPart('mong', cap);
-          const pile = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 1.8, 10), mongMat);
-          pile.position.set(x, -1.25, z);
-          addStructPart('mong', pile);
+          const cap = new THREE.Mesh(new THREE.BoxGeometry(0.92, 0.46, 0.92), mongMat);
+          cap.position.set(x, -0.56, z);
+          addStructPart('mong', cap, true);
+          const ped = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.36, 0.32), mongMat);
+          ped.position.set(x, -0.16, z);
+          addStructPart('mong', ped, true);
+          [-0.24, 0.24].forEach((ox) => {
+            const pile = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.13, 1.8, 10), mongMat);
+            pile.position.set(x + ox, -1.68, z);
+            addStructPart('mong', pile);
+          });
         })
       );
     } else if (foundationType === 'don') {
       xs.forEach((x) =>
         zs.forEach((z) => {
-          const pad = new THREE.Mesh(new THREE.BoxGeometry(1.05, 0.42, 1.05), mongMat);
-          pad.position.set(x, -0.22, z);
-          addStructPart('mong', pad);
+          const pad = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.36, 1.15), mongMat);
+          pad.position.set(x, -0.54, z);
+          addStructPart('mong', pad, true);
+          const ped = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.38, 0.32), mongMat);
+          ped.position.set(x, -0.18, z);
+          addStructPart('mong', ped, true);
         })
       );
     } else {
-      // Móng băng 2 phương
       xs.forEach((x) => {
-        const strip = new THREE.Mesh(new THREE.BoxGeometry(0.75, 0.52, houseL + 0.3), mongMat);
-        strip.position.set(x, -0.26, 0);
-        addStructPart('mong', strip);
-      });
-      zs.forEach((z) => {
-        const tie = new THREE.Mesh(new THREE.BoxGeometry(houseW + 0.2, 0.42, 0.55), mongMat);
-        tie.position.set(0, -0.22, z);
-        addStructPart('mong', tie);
+        const strip = new THREE.Mesh(new THREE.BoxGeometry(0.72, 0.36, houseL + 0.2), mongMat);
+        strip.position.set(x, -0.52, 0);
+        addStructPart('mong', strip, true);
       });
     }
+    // Đà kiềng giằng chân cột tại cốt -0.16m
+    xs.forEach((x) => {
+      const gbL = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.30, houseL - 0.16), mongMat);
+      gbL.position.set(x, -0.16, 0);
+      addStructPart('mong', gbL, true);
+    });
+    zs.forEach((z) => {
+      const gbW = new THREE.Mesh(new THREE.BoxGeometry(houseW - 0.12, 0.30, 0.22), mongMat);
+      gbW.position.set(0, -0.16, z);
+      addStructPart('mong', gbW, true);
+    });
 
-    // Cột (Columns)
+    // Cột âm tường 200x300mm
     const totalH = floors * flH;
     xs.forEach((x) =>
       zs.forEach((z) => {
-        const col = new THREE.Mesh(new THREE.BoxGeometry(0.28, totalH, 0.32), colMat);
-        col.position.set(x, totalH / 2 + 0.14, z);
-        addStructPart('cot', col);
+        const col = new THREE.Mesh(new THREE.BoxGeometry(0.22, totalH, 0.30), colMat);
+        col.position.set(x, totalH / 2, z);
+        addStructPart('cot', col, true);
       })
     );
 
-    // Dầm & Sàn per floor
+    // Dầm & Sàn BTCT (chừa ô cầu thang thực tế)
     for (let f = 1; f <= floors; f++) {
-      const y = f * flH + 0.1;
+      const slabTopY = f * flH;
       zs.forEach((z) => {
-        const mainBeam = new THREE.Mesh(new THREE.BoxGeometry(houseW, 0.34, 0.24), beamMat);
-        mainBeam.position.set(0, y, z);
-        addStructPart('dam', mainBeam);
+        const mainBeam = new THREE.Mesh(new THREE.BoxGeometry(houseW - 0.04, 0.34, 0.22), beamMat);
+        mainBeam.position.set(0, slabTopY - 0.17, z);
+        addStructPart('dam', mainBeam, true);
       });
       xs.forEach((x) => {
-        const sideBeam = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.34, houseL), beamMat);
-        sideBeam.position.set(x, y, 0);
-        addStructPart('dam', sideBeam);
+        const sideBeam = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.34, houseL - 0.06), beamMat);
+        sideBeam.position.set(x, slabTopY - 0.17, 0);
+        addStructPart('dam', sideBeam, true);
       });
 
-      const floorSlab = new THREE.Mesh(new THREE.BoxGeometry(houseW - 0.1, 0.14, houseL - 0.1), slabMat);
-      floorSlab.position.set(0, y + 0.12, 0);
-      addStructPart(f === floors ? 'mai' : 'san', floorSlab);
+      if (f === floors) {
+        const roofSlab = new THREE.Mesh(new THREE.BoxGeometry(houseW - 0.06, 0.12, houseL - 0.06), roofStructMat);
+        roofSlab.position.set(0, slabTopY - 0.06, 0);
+        addStructPart('mai', roofSlab, true);
+      } else {
+        // Split floor slab around stairwell opening (x: 0..houseW/2-0.2, z: -1.4..0.8)
+        const frontSlab = new THREE.Mesh(new THREE.BoxGeometry(houseW - 0.08, 0.12, houseL * 0.40), slabMat);
+        frontSlab.position.set(0, slabTopY - 0.06, houseL * 0.28);
+        addStructPart('san', frontSlab);
+        const rearSlab = new THREE.Mesh(new THREE.BoxGeometry(houseW - 0.08, 0.12, houseL * 0.36), slabMat);
+        rearSlab.position.set(0, slabTopY - 0.06, -houseL * 0.30);
+        addStructPart('san', rearSlab);
+        const hallSideSlab = new THREE.Mesh(new THREE.BoxGeometry(houseW * 0.46, 0.12, houseL * 0.24), slabMat);
+        hallSideSlab.position.set(-houseW * 0.25, slabTopY - 0.06, -0.02);
+        addStructPart('san', hallSideSlab);
+      }
     }
 
-    // Mái kết cấu (Roof perimeter tie beams)
-    const roofFrame = new THREE.Mesh(new THREE.BoxGeometry(houseW + 0.2, 0.22, houseL + 0.2), roofStructMat);
-    roofFrame.position.set(0, totalH + 0.34, 0);
-    addStructPart('mai', roofFrame);
-
-    // Internal concrete stairs
+    // Bản thang BTCT
     for (let f = 0; f < floors; f++) {
-      const stairRun = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.2, houseL * 0.32), beamMat);
-      stairRun.position.set(0.3, f * flH + flH * 0.5, -0.4);
-      stairRun.rotation.x = -0.52;
-      addStructPart('san', stairRun);
+      const stairRun = new THREE.Mesh(new THREE.BoxGeometry(1.02, 0.14, houseL * 0.22), beamMat);
+      stairRun.position.set(houseW * 0.22, f * flH + flH * 0.5, -0.02);
+      stairRun.rotation.x = -0.56;
+      addStructPart('san', stairRun, true);
     }
   }
 
   _buildMepConduits(houseW, houseL, floors, flH) {
-    const makeTube = (sysId, pts, colorHex, radius = 0.065) => {
-      const curve = new THREE.CatmullRomCurve3(pts, false, 'catmullrom', 0.06);
-      const geo = new THREE.TubeGeometry(curve, 36, radius, 8, false);
-      const mat = new THREE.MeshStandardMaterial({
-        color: colorHex,
-        emissive: colorHex,
-        emissiveIntensity: 0.45,
-        roughness: 0.3,
-        metalness: 0.2,
-      });
-      const mesh = new THREE.Mesh(geo, mat);
+    // Clean 100% rectilinear orthogonal concealed MEP fallback (ZERO curved spaghetti tubes!)
+    const ensureGrp = (sysId) => {
       if (!this.mepGroups.has(sysId)) {
         const g = new THREE.Group();
         this.mepGroups.set(sysId, g);
         this.mepRoot.add(g);
       }
-      this.mepGroups.get(sysId).add(mesh);
+      return this.mepGroups.get(sysId);
+    };
+    const addObj = (sysId, mesh, concealed = true, zone = 'ceilingShaft') => {
+      mesh.userData.partId = `mep:${sysId}`;
+      mesh.userData.isConcealedMep = concealed;
+      mesh.userData.concealedZone = zone;
+      mesh.renderOrder = concealed ? 4 : 5;
+      ensureGrp(sysId).add(mesh);
       this._registerPartMesh(`mep:${sysId}`, mesh, false);
+    };
+    const makeMat = (hex, extra = {}) =>
+      new THREE.MeshStandardMaterial({
+        color: hex,
+        emissive: hex,
+        emissiveIntensity: 0.12,
+        roughness: 0.36,
+        metalness: 0.14,
+        ...extra,
+      });
+    const buildOrthoChain = (ptsList, radius) => {
+      const geos = [];
+      ptsList.forEach((chain) => {
+        for (let i = 0; i < chain.length - 1; i += 1) {
+          const g = this._makeSegmentCylinderGeo(chain[i], chain[i + 1], radius, 8);
+          if (g) geos.push(g);
+        }
+      });
+      return this._mergeNormalizedGeos(geos);
     };
 
     const totalH = floors * flH;
-    const xL = -houseW * 0.36;
-    const xR = houseW * 0.36;
-    const zF = houseL * 0.34;
-    const zB = -houseL * 0.34;
+    const xWallL = -houseW * 0.5 + 0.14;
+    const xWallR = houseW * 0.5 - 0.14;
+    const zFront = houseL * 0.44;
+    const zRear = -houseL * 0.44;
+    const zShaft = -houseL * 0.12;
 
-    // Điện (Vàng #F4D9AE)
-    const elecPts = [new THREE.Vector3(xL, 1.2, zF)];
-    for (let f = 0; f < floors; f++) {
-      const y = f * flH + 1.4;
-      elecPts.push(new THREE.Vector3(xL, y, zF), new THREE.Vector3(xL, y, 0), new THREE.Vector3(xR * 0.7, y, 0));
-    }
-    makeTube('electric', elecPts, 0xf4d9ae, 0.06);
-
-    // Chiếu sáng (Kem sáng #FFF3C8)
-    for (let f = 0; f < floors; f++) {
-      const cy = f * flH + flH - 0.35;
-      makeTube(
-        'lighting',
+    // 1. Điện: Trục đứng kỹ thuật + Ống âm sàn cán nền (+0.02m) + Ngóc âm tường lên ổ cắm (+0.40m) + Tủ DB ốp tường
+    const elecShaftChains = [
+      [new THREE.Vector3(xWallR, 0.02, zShaft + 0.45), new THREE.Vector3(xWallR, totalH - 0.4, zShaft + 0.45)],
+    ];
+    const elecFloorWallChains = [];
+    const plateGeos = [];
+    for (let f = 0; f < floors; f += 1) {
+      const yScreed = f * flH + 0.025;
+      const ySock = f * flH + 0.40;
+      elecFloorWallChains.push(
         [
-          new THREE.Vector3(xL, cy, zF * 0.7),
-          new THREE.Vector3(0, cy, zF * 0.7),
-          new THREE.Vector3(0, cy, zB * 0.7),
+          new THREE.Vector3(xWallR, yScreed, zShaft + 0.45),
+          new THREE.Vector3(xWallR, yScreed, zFront * 0.75),
+          new THREE.Vector3(xWallR, ySock, zFront * 0.75),
         ],
-        0xfff3c8,
-        0.045
-      );
-    }
-
-    // Cấp nước (Xanh dương #66B8F2)
-    makeTube(
-      'waterSupply',
-      [
-        new THREE.Vector3(xR, 0.3, zB),
-        new THREE.Vector3(xR, totalH + 0.5, zB),
-        new THREE.Vector3(0.4, totalH + 0.5, zB),
-      ],
-      0x66b8f2,
-      0.075
-    );
-    for (let f = 0; f < floors; f++) {
-      const wy = f * flH + 1.1;
-      makeTube(
-        'waterSupply',
-        [new THREE.Vector3(xR, wy, zB), new THREE.Vector3(xR * 0.3, wy, zB), new THREE.Vector3(xR * 0.3, wy, 0.3)],
-        0x66b8f2,
-        0.055
-      );
-    }
-
-    // Thoát nước (Xanh lá #6FD195)
-    makeTube(
-      'waterDrain',
-      [
-        new THREE.Vector3(xR - 0.35, totalH + 0.2, zB + 0.3),
-        new THREE.Vector3(xR - 0.35, 0.15, zB + 0.3),
-        new THREE.Vector3(xR - 0.35, 0.15, houseL / 2 + 0.8),
-      ],
-      0x6fd195,
-      0.095
-    );
-
-    // Điều hòa & thông gió (Xanh ngọc #6EE2E8)
-    for (let f = 0; f < floors; f++) {
-      const ay = f * flH + flH - 0.55;
-      makeTube(
-        'hvac',
         [
-          new THREE.Vector3(0, ay, zF * 0.85),
-          new THREE.Vector3(xR * 0.8, ay, zF * 0.5),
-          new THREE.Vector3(xR * 0.8, totalH + 0.4, zB * 0.4),
-        ],
-        0x6ee2e8,
-        0.068
+          new THREE.Vector3(xWallR, yScreed, zShaft + 0.45),
+          new THREE.Vector3(xWallL, yScreed, zShaft + 0.45),
+          new THREE.Vector3(xWallL, yScreed, zRear * 0.72),
+          new THREE.Vector3(xWallL, ySock, zRear * 0.72),
+        ]
       );
+      const db = new THREE.BoxGeometry(0.10, 0.42, 0.34);
+      db.translate(xWallR - 0.04, f * flH + 1.55, zShaft + 0.45);
+      plateGeos.push(db);
+      const p1 = new THREE.BoxGeometry(0.012, 0.085, 0.118);
+      p1.translate(xWallR - 0.01, ySock, zFront * 0.75);
+      plateGeos.push(p1);
+      const p2 = new THREE.BoxGeometry(0.012, 0.085, 0.118);
+      p2.translate(xWallL + 0.01, ySock, zRear * 0.72);
+      plateGeos.push(p2);
     }
+    const gElecShaft = buildOrthoChain(elecShaftChains, 0.018);
+    if (gElecShaft) addObj('electric', new THREE.Mesh(gElecShaft, makeMat(0xd97706)), true, 'ceilingShaft');
+    const gElecScreed = buildOrthoChain(elecFloorWallChains, 0.013);
+    if (gElecScreed) addObj('electric', new THREE.Mesh(gElecScreed, makeMat(0xea580c)), true, 'inWallFloor');
+    const mPlates = this._mergeNormalizedGeos(plateGeos);
+    if (mPlates) addObj('electric', new THREE.Mesh(mPlates, makeMat(0xf8fafc, { roughness: 0.3 })), false, 'exposed');
 
-    // Hệ thống khác (Cam đồng #E6B88A - LAN / Camera)
-    makeTube(
-      'other',
-      [
-        new THREE.Vector3(xL + 0.25, 0.9, zF),
-        new THREE.Vector3(xL + 0.25, totalH - 0.4, zF),
-        new THREE.Vector3(0, totalH - 0.4, houseL / 2 + 0.15),
-      ],
-      0xe6b88a,
-      0.048
+    // 2. Chiếu sáng: Ống PVC Ø20 đi âm trần thạch cao + Rãnh âm tường xuống công tắc +1.25m + Đèn LED âm trần
+    const lightCeilChains = [];
+    const lightWallChains = [];
+    const ledGeos = [];
+    for (let f = 0; f < floors; f += 1) {
+      const yCeil = f * flH + flH - 0.38;
+      const ySw = f * flH + 1.25;
+      lightCeilChains.push([
+        new THREE.Vector3(xWallR, yCeil, zShaft + 0.45),
+        new THREE.Vector3(0, yCeil, zShaft + 0.45),
+        new THREE.Vector3(0, yCeil, zFront * 0.65),
+        new THREE.Vector3(0, yCeil, zRear * 0.65),
+      ]);
+      lightWallChains.push([
+        new THREE.Vector3(0, yCeil, zFront * 0.65),
+        new THREE.Vector3(xWallR, yCeil, zFront * 0.65),
+        new THREE.Vector3(xWallR, ySw, zFront * 0.65),
+      ]);
+      [zFront * 0.65, 0, zRear * 0.65].forEach((zL) => {
+        const dl = new THREE.CylinderGeometry(0.075, 0.075, 0.02, 12);
+        dl.translate(0, yCeil - 0.02, zL);
+        ledGeos.push(dl);
+      });
+    }
+    const gLgtCeil = buildOrthoChain(lightCeilChains, 0.011);
+    if (gLgtCeil) addObj('lighting', new THREE.Mesh(gLgtCeil, makeMat(0xeab308)), true, 'ceilingShaft');
+    const gLgtWall = buildOrthoChain(lightWallChains, 0.011);
+    if (gLgtWall) addObj('lighting', new THREE.Mesh(gLgtWall, makeMat(0xfacc15)), true, 'inWallFloor');
+    const mLeds = this._mergeNormalizedGeos(ledGeos);
+    if (mLeds) addObj('lighting', new THREE.Mesh(mLeds, makeMat(0xfef3c7, { emissiveIntensity: 0.6 })), false, 'exposed');
+
+    // 3. Cấp nước PPR: Bể nước ngầm (-0.9m) -> Trục đứng hộp kỹ thuật -> Nhánh âm trần & rãnh âm tường + Bồn Inox mái
+    const cwUgChains = [
+      [new THREE.Vector3(-0.7, -0.45, zFront + 0.4), new THREE.Vector3(-0.7, -0.45, zFront * 0.72), new THREE.Vector3(xWallL + 0.08, -0.45, zShaft)],
+    ];
+    const cwShaftChains = [
+      [new THREE.Vector3(xWallL + 0.08, -0.45, zShaft), new THREE.Vector3(xWallL + 0.08, totalH + 0.55, zShaft), new THREE.Vector3(-0.3, totalH + 0.55, zShaft)],
+    ];
+    const cwWallChains = [];
+    for (let f = 0; f < floors; f += 1) {
+      const yPlen = f * flH + flH - 0.46;
+      cwWallChains.push([
+        new THREE.Vector3(xWallL + 0.08, yPlen, zShaft),
+        new THREE.Vector3(xWallL + 0.08, yPlen, zShaft - 1.15),
+        new THREE.Vector3(xWallL + 0.08, f * flH + 0.55, zShaft - 1.15),
+      ]);
+    }
+    const gCwUg = buildOrthoChain(cwUgChains, 0.018);
+    if (gCwUg) addObj('waterSupply', new THREE.Mesh(gCwUg, makeMat(0x0284c7)), true, 'underground');
+    const gCwSh = buildOrthoChain(cwShaftChains, 0.018);
+    if (gCwSh) addObj('waterSupply', new THREE.Mesh(gCwSh, makeMat(0x0284c7)), true, 'ceilingShaft');
+    const gCwWl = buildOrthoChain(cwWallChains, 0.013);
+    if (gCwWl) addObj('waterSupply', new THREE.Mesh(gCwWl, makeMat(0x0284c7)), true, 'inWallFloor');
+
+    const ugTank = new THREE.Mesh(
+      new THREE.BoxGeometry(1.45, 1.05, 1.15),
+      makeMat(0x0ea5e9, { transparent: true, opacity: 0.55, roughness: 0.25 })
     );
+    ugTank.position.set(-0.7, -0.75, zFront * 0.72);
+    addObj('waterSupply', ugTank, true, 'underground');
+
+    const roofTank = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.46, 0.46, 1.38, 18),
+      makeMat(0xdbe4ee, { metalness: 0.84, roughness: 0.2, emissiveIntensity: 0.05 })
+    );
+    roofTank.rotation.z = Math.PI / 2;
+    roofTank.position.set(-0.2, totalH + 0.58, zShaft);
+    addObj('waterSupply', roofTank, false, 'exposed');
+
+    // 4. Thoát nước uPVC dốc 2% + Bể tự hoại 3 ngăn ngầm
+    const drShaftChains = [
+      [new THREE.Vector3(xWallL + 0.22, totalH + 0.45, zShaft - 0.16), new THREE.Vector3(xWallL + 0.22, -0.48, zShaft - 0.16)],
+    ];
+    const drUgChains = [
+      [
+        new THREE.Vector3(xWallL + 0.22, -0.48, zShaft - 0.16),
+        new THREE.Vector3(0.75, -0.58, zShaft - 0.16),
+        new THREE.Vector3(0.75, -0.68, zFront + 0.8),
+      ],
+    ];
+    for (let f = 1; f < floors; f += 1) {
+      const yUnderSlab = f * flH - 0.22;
+      drShaftChains.push([
+        new THREE.Vector3(xWallL + 0.55, f * flH, zShaft - 1.15),
+        new THREE.Vector3(xWallL + 0.55, yUnderSlab, zShaft - 1.15),
+        new THREE.Vector3(xWallL + 0.22, yUnderSlab - 0.03, zShaft - 0.16),
+      ]);
+    }
+    const gDrSh = buildOrthoChain(drShaftChains, 0.048);
+    if (gDrSh) addObj('waterDrain', new THREE.Mesh(gDrSh, makeMat(0xc2410c)), true, 'ceilingShaft');
+    const gDrUg = buildOrthoChain(drUgChains, 0.055);
+    if (gDrUg) addObj('waterDrain', new THREE.Mesh(gDrUg, makeMat(0xc2410c)), true, 'underground');
+
+    const septic = new THREE.Mesh(
+      new THREE.BoxGeometry(1.75, 1.15, 1.15),
+      makeMat(0x78716c, { transparent: true, opacity: 0.72, roughness: 0.88 })
+    );
+    septic.position.set(0.75, -0.82, zShaft + 1.25);
+    addObj('waterDrain', septic, true, 'underground');
+
+    // 5. Điều hòa: Dàn lạnh treo sát tường + Ống đồng đi âm tường/trần
+    const hvacChains = [];
+    const acGeos = [];
+    for (let f = 0; f < floors; f += 1) {
+      const yAc = f * flH + flH - 0.48;
+      hvacChains.push([
+        new THREE.Vector3(xWallR - 0.02, yAc, zFront * 0.35),
+        new THREE.Vector3(xWallR - 0.02, yAc, zRear),
+        new THREE.Vector3(xWallR - 0.02, totalH + 0.25, zRear),
+      ]);
+      const ac = new THREE.BoxGeometry(0.21, 0.27, 0.84);
+      ac.translate(xWallR - 0.11, yAc, zFront * 0.35);
+      acGeos.push(ac);
+    }
+    const gHvac = buildOrthoChain(hvacChains, 0.020);
+    if (gHvac) addObj('hvac', new THREE.Mesh(gHvac, makeMat(0x0d9488)), true, 'inWallFloor');
+    const mAc = this._mergeNormalizedGeos(acGeos);
+    if (mAc) addObj('hvac', new THREE.Mesh(mAc, makeMat(0xf1f5f9, { roughness: 0.25 })), false, 'exposed');
+
+    // 6. Điện nhẹ ELV & Báo cháy
+    const elvChains = [
+      [new THREE.Vector3(xWallR, 0.9, zShaft + 0.62), new THREE.Vector3(xWallR, totalH - 0.35, zShaft + 0.62)],
+    ];
+    const gElv = buildOrthoChain(elvChains, 0.011);
+    if (gElv) addObj('other', new THREE.Mesh(gElv, makeMat(0xe11d48)), true, 'ceilingShaft');
   }
 
   _buildDimensionGuides(houseW, houseL, totalH) {
@@ -3341,9 +4077,9 @@ export class House3DEngine {
     const partMaterials = state.studio?.partMaterials || {};
     const modifiedParts = state.studio?.modifiedParts || {};
     const boqTargets = this._getActiveBoqTargets(state);
+    const coordStage = state.currentStage === 7 || state.currentStage === 8;
     const isXray =
-      state.currentStage === 7 ||
-      state.currentStage === 8 ||
+      (coordStage && this.concealedViewMode === 'xray') ||
       (state.currentStage === 9 &&
         (boqTargets.needsStruct || boqTargets.needsMep || boqTargets.needsInteriorXray));
     const isClayTransition = this.buildAnimActive && this.buildProgress < 0.84;
@@ -3465,18 +4201,19 @@ export class House3DEngine {
       });
     });
 
-    // Apply clipping plane to structural, MEP, and GLB meshes too
+    // In 'cutaway' concealed mode, clip only the solid architectural shell so columns/beams/pipes inside walls remain intact & visible!
+    const clipInternalSystems = this.sectionCutEnabled && !this.archShellClipOnly;
     this.structuralGroups.forEach((grp) => {
       grp.traverse((obj) => {
-        if (obj.isMesh && obj.material) {
-          obj.material.clippingPlanes = this.sectionCutEnabled ? [this.sectionClipPlane] : [];
+        if (obj.material) {
+          obj.material.clippingPlanes = clipInternalSystems ? [this.sectionClipPlane] : [];
         }
       });
     });
     this.mepGroups.forEach((grp) => {
       grp.traverse((obj) => {
         if (obj.material) {
-          obj.material.clippingPlanes = this.sectionCutEnabled ? [this.sectionClipPlane] : [];
+          obj.material.clippingPlanes = clipInternalSystems ? [this.sectionClipPlane] : [];
         }
       });
     });
@@ -3574,6 +4311,7 @@ export class House3DEngine {
       this.rootGroup.visible = false;
       this.structureRoot.visible = false;
       this.mepRoot.visible = false;
+      if (this.subterraneanContextGroup) this.subterraneanContextGroup.visible = false;
       this.clashMarkersGroup.visible = false;
       return;
     }
@@ -3582,6 +4320,10 @@ export class House3DEngine {
     const isStruct = stage === 7;
     const isMep = stage === 8;
     const isBoq = stage === 9;
+    const cMode = (isStruct || isMep) ? this.concealedViewMode : 'xray';
+    const isCoordXray = (isStruct || isMep) && cMode === 'xray';
+    const isCoordRealistic = (isStruct || isMep) && cMode === 'realistic';
+    const mepZoneFilter = isMep ? (state.mep?.zoneFilter || 'all') : 'all';
     const boqTargets = this._getActiveBoqTargets(state);
     const boqNeedsStruct = isBoq && boqTargets.needsStruct;
     const boqNeedsMep = isBoq && boqTargets.needsMep;
@@ -3595,7 +4337,9 @@ export class House3DEngine {
     );
     if (this.cadfabricGlbGroup) {
       this.cadfabricGlbGroup.visible = showRealGlb;
-      const xrayGlb = showRealGlb && (isStruct || isMep || (isBoq && (boqNeedsStruct || boqNeedsMep || boqNeedsInterior)));
+      const xrayGlb =
+        showRealGlb &&
+        (isCoordXray || (isBoq && (boqNeedsStruct || boqNeedsMep || boqNeedsInterior)));
       setCadFabricGlbXray(
         this.cadfabricGlbGroup,
         xrayGlb,
@@ -3609,6 +4353,11 @@ export class House3DEngine {
           if (!obj.isMesh || !obj.userData?.isCfPart) return;
           const sid = obj.userData.storeyId || 'F1';
           const pid = obj.userData.partId || 'walls';
+          // Prevent concealed BIM pipes/underground tanks inside GLB from poking out in normal exterior views or duplicating Stage 07/08 layers
+          if (obj.userData.isUndergroundCore || obj.userData.isConcealedBimCore) {
+            obj.visible = Boolean(stage === 5 && this.sectionCutEnabled && !obj.userData.isUndergroundCore);
+            return;
+          }
           const isRoofMesh = Boolean(obj.userData.isRoofOrCeiling || sid === 'ROOF' || pid === 'roof');
           const isExtWallMesh = Boolean(
             obj.userData.isExteriorWallShell ||
@@ -3624,7 +4373,7 @@ export class House3DEngine {
             obj.visible = visFl && visWall;
             obj.userData.effStoreyIndex = obj.userData.storeyIndex || 0;
           }
-          if ((isStruct || isMep) && (pid === 'garden' || pid === 'gateFence')) {
+          if ((isStruct || isMep) && !isCoordRealistic && (pid === 'garden' || pid === 'gateFence')) {
             obj.visible = false;
           }
         });
@@ -3649,14 +4398,14 @@ export class House3DEngine {
     }
 
     if (this.gardenGroup) {
-      this.gardenGroup.visible = !isStruct && !isMep;
+      this.gardenGroup.visible = (!isStruct && !isMep) || isCoordRealistic;
     }
     if (this.gateGroup) {
-      this.gateGroup.visible = !isStruct && !isMep;
+      this.gateGroup.visible = (!isStruct && !isMep) || isCoordRealistic;
     }
 
-    // Structural frame visibility
-    this.structureRoot.visible = isStruct || boqNeedsStruct;
+    // Structural frame visibility (concealed concrete frame hides in 'realistic' finished-building mode)
+    this.structureRoot.visible = (isStruct && !isCoordRealistic) || boqNeedsStruct;
     if (this.structureRoot.visible) {
       this.structuralGroups.forEach((grp, key) => {
         grp.visible = isStruct
@@ -3665,16 +4414,43 @@ export class House3DEngine {
       });
     }
 
-    // MEP conduits visibility
+    // MEP conduits & fixtures visibility (in 'realistic' mode, concealed underground/wall/floor/ceiling pipes hide while flush plates/fixtures/roof tanks remain!)
     this.mepRoot.visible = isMep || boqNeedsMep;
     if (this.mepRoot.visible) {
       this.mepGroups.forEach((grp, sysId) => {
-        grp.visible = isMep
+        const sysOn = isMep
           ? state.mep.visibleSystems[sysId] !== false
           : boqTargets.set.has(`mep:${sysId}`);
+        grp.visible = sysOn;
+        if (sysOn) {
+          grp.children.forEach((child) => {
+            const isConcealed = Boolean(child.userData?.isConcealedMep);
+            const cZone = child.userData?.concealedZone || 'ceilingShaft';
+            if (isMep && isCoordRealistic) {
+              child.visible = !isConcealed;
+            } else if (isMep && mepZoneFilter !== 'all') {
+              child.visible = cZone === mepZoneFilter || (mepZoneFilter === 'exposed' && !isConcealed);
+            } else {
+              child.visible = true;
+            }
+          });
+        }
       });
     }
-    this._syncCadFabricClashes(state, isMep);
+
+    // Subterranean ground horizon & soil cutaway (Cốt ±0.000) visible whenever underground foundations or underground MEP tanks/sewers are shown
+    if (this.subterraneanContextGroup) {
+      const hasUgStruct = (isStruct && !isCoordRealistic && state.structure?.visibleLayers?.mong !== false) ||
+        (boqNeedsStruct && boqTargets.set.has('struct:mong'));
+      const hasUgMep =
+        isMep &&
+        !isCoordRealistic &&
+        (mepZoneFilter === 'all' || mepZoneFilter === 'underground') &&
+        (state.mep?.visibleSystems?.waterSupply !== false || state.mep?.visibleSystems?.waterDrain !== false);
+      this.subterraneanContextGroup.visible = Boolean(hasUgStruct || hasUgMep);
+    }
+
+    this._syncCadFabricClashes(state, isMep && !isCoordRealistic && mepZoneFilter === 'all');
     if (this.buildAnimActive) {
       this._applyBuildProgressVisuals(this.buildProgress);
     }
@@ -4552,8 +5328,10 @@ export class House3DEngine {
     const bH = this.glbBounds?.size?.y || this.houseBounds?.totalH || 9;
     const bL = this.glbBounds?.size?.z || this.houseBounds?.houseL || 14;
     const maxDim = Math.max(bW, bH, bL);
-    const h = bH * 0.44;
-    const d = Math.max(18.5, maxDim * 1.25);
+    const hasSubterranean =
+      (this.stageMode === 7 || this.stageMode === 8) && this.concealedViewMode !== 'realistic';
+    const h = hasSubterranean ? bH * 0.34 - 0.45 : bH * 0.44;
+    const d = Math.max(hasSubterranean ? 21.0 : 18.5, maxDim * (hasSubterranean ? 1.42 : 1.25));
 
     if (preset === 'orbit360') {
       this.setOrbit360(true);
@@ -5042,7 +5820,12 @@ export class House3DEngine {
 
       // Section cut plane position
       if (this.sectionCutEnabled) {
-        this.sectionClipPlane.constant = THREE.MathUtils.damp(this.sectionClipPlane.constant, 0.25, 7, dt);
+        this.sectionClipPlane.constant = THREE.MathUtils.damp(
+          this.sectionClipPlane.constant,
+          this.sectionCutTarget ?? 0.25,
+          8.5,
+          dt
+        );
       } else {
         this.sectionClipPlane.constant = 100;
       }
