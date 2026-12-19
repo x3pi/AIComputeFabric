@@ -11,31 +11,35 @@ import threading
 import time
 from typing import Any, Callable
 
-HEAVY_CMDS = frozenset({
+INTERACTIVE_CMDS = frozenset({
     "create_project",
     "ui_upsert_project",
+    "ui_run_stage",
     "floorplan_sync",
     "bim_params",
-    "run_step",
     "sync_all_stages",
-    "clash_check",
-    "clash_resolve",
+    "consult_2d_concept",
+    "import_dxf_floorplan",
+    "import_2d_drawing_to_bim",
+    "apply_project_pricebook",
     "interior_rerender_shot",
     "render_blueprint_archviz",
+})
+
+BATCH_GPU_CMDS = frozenset({
+    "run_step",
+    "clash_check",
+    "clash_resolve",
     "package_zip",
-    "ui_run_stage",
     "gauntlet_run_full_pipeline",
     "gauntlet_run_photoreal_pass",
     "gauntlet_build_blueprint_4panel",
     "audit_references",
-    "consult_2d_concept",
     "audit_construction_readiness",
     "autofix_handover_blockers",
     "sovereign_targeted_refine",
     "export_showcase_video",
     "export_3d_turntable_video",
-    "apply_project_pricebook",
-    "import_dxf_floorplan",
     "dossier_build_all",
     "dossier_run_parallel_agents",
     "dossier_grade_quality",
@@ -44,6 +48,8 @@ HEAVY_CMDS = frozenset({
     "dossier_visual_audit",
     "run_pipeline_qa_loop",
 })
+
+HEAVY_CMDS = INTERACTIVE_CMDS | BATCH_GPU_CMDS
 
 
 class QueueFullError(RuntimeError):
@@ -395,12 +401,13 @@ class _LanePool:
 
 
 class SubprocessWorkerPool:
-    """Dual-lane (`fast` + `heavy`) isolated worker pool serving JSON-RPC commands."""
+    """Three-lane (`fast` + `interactive` + `heavy` batch/GPU) isolated worker pool serving JSON-RPC commands."""
 
     def __init__(
         self,
         *,
         fast_workers: int = 2,
+        interactive_workers: int = 2,
         heavy_workers: int = 2,
         max_queue_size: int = 64,
         python_exe: str | None = None,
@@ -411,10 +418,15 @@ class SubprocessWorkerPool:
         resolved_python = python_exe or sys.executable
 
         self.fast = _LanePool("fast", fast_workers, max_queue_size, resolved_python, resolved_backend_dir, src_path)
+        self.interactive = _LanePool("interactive", interactive_workers, max_queue_size, resolved_python, resolved_backend_dir, src_path)
         self.heavy = _LanePool("heavy", heavy_workers, max_queue_size, resolved_python, resolved_backend_dir, src_path)
 
     def lane_for(self, cmd: str) -> _LanePool:
-        return self.heavy if cmd in HEAVY_CMDS else self.fast
+        if cmd in INTERACTIVE_CMDS:
+            return self.interactive
+        if cmd in BATCH_GPU_CMDS or cmd in HEAVY_CMDS:
+            return self.heavy
+        return self.fast
 
     def call(
         self,
@@ -432,12 +444,14 @@ class SubprocessWorkerPool:
     def stats(self) -> dict[str, Any]:
         return {
             "fast": self.fast.stats(),
+            "interactive": self.interactive.stats(),
             "heavy": self.heavy.stats(),
         }
 
     def restart_workers(self) -> int:
-        return self.fast.restart_workers() + self.heavy.restart_workers()
+        return self.fast.restart_workers() + self.interactive.restart_workers() + self.heavy.restart_workers()
 
     def shutdown(self) -> None:
         self.fast.shutdown()
+        self.interactive.shutdown()
         self.heavy.shutdown()

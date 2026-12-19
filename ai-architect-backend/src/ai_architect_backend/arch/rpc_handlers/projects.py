@@ -209,18 +209,43 @@ def _sync_all_stages(args: dict[str, Any], emit_progress: ProgressFn) -> dict[st
                 spec = aa_house_types.apply_template_architecture_to_spec(spec, flat_ui, hid)
 
         st_ui = ui_payload.get("structure")
+        struct_changed = False
         if isinstance(st_ui, dict):
             ov_st = spec.setdefault("engineering_overrides", {}).setdefault("structure", {})
-            if st_ui.get("foundationType"):
+            if st_ui.get("foundationType") and str(st_ui["foundationType"]) != str(ov_st.get("foundation_type") or ""):
                 ov_st["foundation_type"] = str(st_ui["foundationType"])
-            if st_ui.get("concreteGrade"):
+                struct_changed = True
+            if st_ui.get("concreteGrade") and str(st_ui["concreteGrade"]) != str(ov_st.get("concrete_grade") or ""):
                 ov_st["concrete_grade"] = str(st_ui["concreteGrade"])
-            if st_ui.get("steelGrade"):
+                struct_changed = True
+            if st_ui.get("steelGrade") and str(st_ui["steelGrade"]) != str(ov_st.get("steel_grade") or ""):
                 ov_st["steel_grade"] = str(st_ui["steelGrade"])
+                struct_changed = True
 
         intr_ui = ui_payload.get("interior")
         if isinstance(intr_ui, dict):
             spec["ui_interior"] = intr_ui
+    else:
+        struct_changed = False
+
+    stale_raw = args.get("staleStages") if isinstance(args.get("staleStages"), list) else []
+    stale_set = {int(s) for s in stale_raw if isinstance(s, (int, float, str)) and str(s).lstrip("-").isdigit()}
+    source_stage = int(ui_payload.get("sourceStage") or 0) if isinstance(ui_payload, dict) else 0
+    resync_arch = bool(ui_payload.get("resyncArchitecture")) if isinstance(ui_payload, dict) else True
+
+    is_delta_fast = (
+        (not recompiled_program)
+        and (not struct_changed)
+        and (not resync_arch)
+        and (7 not in stale_set)
+        and (8 not in stale_set)
+        and (5 not in stale_set)
+        and (source_stage in (3, 6, 9) or bool(stale_set))
+    )
+    need_structure = not is_delta_fast or (7 in stale_set) or struct_changed or recompiled_program
+    need_mep = not is_delta_fast or (8 in stale_set) or struct_changed or recompiled_program
+    need_ifc = recompiled_program or struct_changed or bool(args.get("rebuildIfc")) or (5 in stale_set) or (7 in stale_set)
+    need_drawings = bool(args.get("rebuildDrawings")) or (not is_delta_fast) or (10 in stale_set and source_stage not in (3, 6, 9))
 
     spec = E.propagate_spec(spec)
     if recompiled_program and isinstance(spec.get("bim_params"), dict) and spec["bim_params"]:
@@ -228,28 +253,34 @@ def _sync_all_stages(args: dict[str, Any], emit_progress: ProgressFn) -> dict[st
             _write_json(spath, spec)
         bim_params.apply_bim_parametric_sliders(pd, rev, spec["bim_params"], rebuild_ifc=False)
         spec, spath = E.load_spec(pd, rev)
-    spec = struct_presize.presize_structure(spec)
+    if need_structure:
+        spec = struct_presize.presize_structure(spec)
     spec = aa_template_3d.refresh_spec_blueprint_3d(spec)
-    spec.pop("mep_coordination", None)
+    if need_mep:
+        spec.pop("mep_coordination", None)
     with chat_edit.project_lock(pd, "đồng bộ thiết kế"):
         _write_json(spath, spec)
 
-    _prog(32, "Kiểm tra & tự cân chỉnh kết cấu cột · dầm · móng TCVN...")
-    struct_res = pipeline_qa_loop.run_stage07_structure_qa_loop(pd, rev, max_rounds=3)
-    spec, spath = E.load_spec(pd, rev)
     rdir = os.path.dirname(os.path.abspath(spath))
+    struct_res: dict[str, Any] = {"ok": True, "summary": "skipped_delta", "skipped": True}
+    if need_structure:
+        _prog(32, "Kiểm tra & tự cân chỉnh kết cấu cột · dầm · móng TCVN...")
+        struct_res = pipeline_qa_loop.run_stage07_structure_qa_loop(pd, rev, max_rounds=3)
+        spec, spath = E.load_spec(pd, rev)
 
     ifc_path = os.path.join(rdir, "build", "design.ifc")
     spec_mtime = os.path.getmtime(spath) if os.path.isfile(spath) else 0.0
-    if recompiled_program or (not os.path.isfile(ifc_path)) or spec_mtime > os.path.getmtime(ifc_path):
+    if need_ifc and (recompiled_program or (not os.path.isfile(ifc_path)) or spec_mtime > os.path.getmtime(ifc_path)):
         _prog(48, "Biên dịch lại IFC4 trước khi kiểm định xung đột...")
         compile_ifc4(spec, ifc_path)
 
     _prog(62, "Cập nhật pin nội thất & vị trí đồ rời...")
     pins_res = interior_pins.update_scene_manifest_pins(pd, rev)
 
-    _prog(74, "Kiểm định & tự xử lý xung đột MEP (Điện · Nước)...")
-    mep_res = pipeline_qa_loop.run_stage08_mep_qa_loop(pd, rev, max_rounds=2)
+    mep_res: dict[str, Any] = {"hard_count": 0, "soft_count": 0, "resolved_count": 0, "skipped": True}
+    if need_mep:
+        _prog(74, "Kiểm định & tự xử lý xung đột MEP (Điện · Nước)...")
+        mep_res = pipeline_qa_loop.run_stage08_mep_qa_loop(pd, rev, max_rounds=2)
 
     _prog(86, "Tính toán lại QTO & BOQ chi tiết...")
     pb_path = E.project_pricebook(pd)
@@ -259,25 +290,36 @@ def _sync_all_stages(args: dict[str, Any], emit_progress: ProgressFn) -> dict[st
     m2 = est.get("mode_2_detailed_boq_summary") or {}
     boq_res = {"detailed_boq_vnd": m2.get("known_combined_subtotal_vnd"), "status": est.get("estimate_status")}
 
-    _prog(93, "Xuất mô hình 3D standalone & bản vẽ kỹ thuật PDF / DXF / SVG...")
+    _prog(93, "Xuất mô hình 3D standalone..." if not need_drawings else "Xuất mô hình 3D standalone & bản vẽ kỹ thuật PDF / DXF / SVG...")
     aa_steps._step_02_exterior_concept(pd, rev, {}, lambda _m: None)
-    try:
-        aa_blueprint_drawings.export_blueprint_technical_drawings(pd, rev)
-    except Exception:
-        pass
+    if need_drawings:
+        try:
+            aa_blueprint_drawings.export_blueprint_technical_drawings(pd, rev)
+        except Exception:
+            pass
 
-    _prog(100, "Đã đồng bộ toàn bộ các giai đoạn kỹ thuật.")
+    synced_list = ["exterior", "interior", "boq"]
+    if need_structure:
+        synced_list.append("structure")
+    if need_mep:
+        synced_list.append("mep")
+    if need_drawings:
+        synced_list.append("drawings")
+
+    _prog(100, "Đã đồng bộ nhanh các hạng mục liên quan." if is_delta_fast else "Đã đồng bộ toàn bộ các giai đoạn kỹ thuật.")
     return {
         "ok": True,
         "rev": rev,
+        "syncMode": "delta_fast" if is_delta_fast else "full",
         "recompiledProgram": recompiled_program,
-        "synced": ["exterior", "structure", "interior", "mep", "boq", "drawings"],
-        "structure": {"ok": struct_res.get("ok"), "summary": struct_res.get("summary")},
+        "synced": synced_list,
+        "structure": {"ok": struct_res.get("ok"), "summary": struct_res.get("summary"), "skipped": bool(struct_res.get("skipped"))},
         "interior": {"pinCount": pins_res.get("pin_count", 0)},
         "mep": {
             "hardCount": mep_res.get("hard_count", 0),
             "softCount": mep_res.get("soft_count", 0),
             "resolvedCount": mep_res.get("resolved_count", 0),
+            "skipped": bool(mep_res.get("skipped")),
         },
         "boq": boq_res,
     }

@@ -17,7 +17,9 @@ from urllib.parse import parse_qs, unquote, urlparse
 
 from . import __version__, admin_store, admin_telemetry, admin_ui, model_registry
 from .worker_pool import (
+    BATCH_GPU_CMDS,
     HEAVY_CMDS,
+    INTERACTIVE_CMDS,
     QueueFullError,
     RpcTimeoutError,
     SubprocessWorkerPool,
@@ -26,7 +28,9 @@ from .worker_pool import (
 )
 
 __all__ = [
+    "BATCH_GPU_CMDS",
     "HEAVY_CMDS",
+    "INTERACTIVE_CMDS",
     "QueueFullError",
     "RpcTimeoutError",
     "SubprocessWorkerPool",
@@ -42,6 +46,7 @@ def make_http_server(
     port: int = 8100,
     *,
     fast_workers: int = 2,
+    interactive_workers: int = 2,
     heavy_workers: int = 2,
     max_queue_size: int = 64,
     auth_token: str = "",
@@ -49,6 +54,7 @@ def make_http_server(
     """Create configured `ThreadingHTTPServer` bound to a `SubprocessWorkerPool`."""
     pool = SubprocessWorkerPool(
         fast_workers=fast_workers,
+        interactive_workers=interactive_workers,
         heavy_workers=heavy_workers,
         max_queue_size=max_queue_size,
     )
@@ -493,6 +499,7 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--host", default=os.environ.get("AI_ARCHITECT_HTTP_HOST", "127.0.0.1"))
     parser.add_argument("--port", type=int, default=int(os.environ.get("AI_ARCHITECT_HTTP_PORT", "8100")))
     parser.add_argument("--fast-workers", type=int, default=int(os.environ.get("AI_ARCHITECT_FAST_WORKERS", "2")))
+    parser.add_argument("--interactive-workers", type=int, default=int(os.environ.get("AI_ARCHITECT_INTERACTIVE_WORKERS", "2")))
     parser.add_argument("--heavy-workers", type=int, default=int(os.environ.get("AI_ARCHITECT_HEAVY_WORKERS", "2")))
     parser.add_argument("--max-queue-size", type=int, default=int(os.environ.get("AI_ARCHITECT_MAX_QUEUE_SIZE", "64")))
     args = parser.parse_args(argv)
@@ -502,6 +509,7 @@ def main(argv: list[str] | None = None) -> None:
         host=args.host,
         port=args.port,
         fast_workers=args.fast_workers,
+        interactive_workers=args.interactive_workers,
         heavy_workers=args.heavy_workers,
         max_queue_size=args.max_queue_size,
         auth_token=token,
@@ -514,7 +522,7 @@ def main(argv: list[str] | None = None) -> None:
     signal.signal(signal.SIGINT, _shutdown_handler)
     sys.stderr.write(
         f"[ai-architect-http] Listening on http://{args.host}:{httpd.server_address[1]} "
-        f"(fast={args.fast_workers}, heavy={args.heavy_workers})\n"
+        f"(fast={args.fast_workers}, interactive={args.interactive_workers}, heavy={args.heavy_workers})\n"
         f"[ai-architect-http] Admin Dashboard: http://{args.host}:{httpd.server_address[1]}/admin\n"
     )
     try:

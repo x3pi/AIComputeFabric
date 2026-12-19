@@ -37,6 +37,17 @@ def _collect_lock_candidates(ops: list[dict], extra: dict[str, Any], bim_cad_par
     return lock_candidates
 
 
+_MINOR_SAFE_OPS = frozenset({
+    "set_part_material",
+    "set_finish",
+    "set_roof_type",
+    "set_gate_style",
+    "update_opening_group",
+    "set_balcony_railing",
+    "upsert_tree",
+})
+
+
 def classify_edit_severity(
     ops: list[dict],
     extra: dict[str, Any],
@@ -54,27 +65,25 @@ def classify_edit_severity(
         reasons.append("Chỉnh sửa công năng / mặt bằng 2D")
     if "bim_params" in extra:
         reasons.append("Thay đổi kích thước tham số BIM")
-    if "has_pool" in extra or "has_pergola" in extra:
-        reasons.append("Thêm / bớt hạng mục ngoại thất")
-    if "tier_id" in extra:
-        reasons.append("Đổi gói vật tư & đơn giá")
-    if extra.get("plan_updates"):
-        reasons.append("Thay đổi cấu hình kiến trúc / mái / mặt tiền")
+    if extra.get("has_pool") is True:
+        reasons.append("Thêm hạng mục hồ bơi ngoại thất")
+    if "tier_id" in extra and abs(float(delta_cost_pct or 0.0)) > 5.0:
+        reasons.append("Đổi gói vật tư làm thay đổi dự toán > 5%")
     if any(str(kc.get("tool") or "") in ("bim_build_vn_smart_roof", "bim_build_vn_gate_fence", "bim_build_vn_kitchen_cabinet") for kc in (extra.get("parametric_kit_calls") or [])):
         reasons.append("Dựng cụm kiến trúc tham số chuẩn Việt (Mái / Cổng rào / Tủ bếp)")
 
     for op in ops or []:
         op_name = str(op.get("op") or "")
-        if op_name not in ("set_part_material", "set_finish"):
+        if op_name not in _MINOR_SAFE_OPS:
             reasons.append(f"Thao tác cấu kiện `{op_name}`")
             break
 
-    if abs(float(delta_cost_pct or 0.0)) >= 3.0:
-        reasons.append(f"Biến động dự toán ≥ 3% ({delta_cost_pct:+.1f}%)")
+    if abs(float(delta_cost_pct or 0.0)) > 5.0:
+        reasons.append(f"Biến động dự toán > 5% ({delta_cost_pct:+.1f}%)")
 
     if reasons:
         return "major", reasons
-    return "minor", ["Chỉnh sửa màu sắc / vật liệu hoàn thiện nhẹ"]
+    return "minor", ["Chỉnh sửa vật liệu / chi tiết hoàn thiện (Auto-Apply, có Hoàn tác 1 chạm)"]
 
 
 def _simulate_chat_edits_in_memory(
@@ -346,6 +355,7 @@ def preview_chat_transaction(
     if failed_gates:
         preview_reply += f" Lưu ý kiểm định: {', '.join(failed_gates)}."
 
+    preview_part_mats = ((sim_spec.get("exterior_config") or {}).get("part_materials") or {})
     return {
         "ok": True,
         "mode": "preview",
@@ -360,6 +370,8 @@ def preview_chat_transaction(
         "parametricKitApplied": kit_calls,
         "metrics": metrics_payload,
         "qa": qa_summary,
+        "previewBlueprint3d": sim_spec.get("blueprint_3d"),
+        "previewPartMaterials": preview_part_mats,
         "replyVi": preview_reply,
     }
 
@@ -415,9 +427,6 @@ def apply_staged_transaction(
         export_cost_deliverables(qto, est, os.path.join(rdir, "cost"))
 
         aa_steps._step_02_exterior_concept(project_dir, target_rev, {}, lambda _m: None)
-        glb_path = os.path.join(rdir, "ai_architect", "building_standalone.glb")
-        os.makedirs(os.path.dirname(glb_path), exist_ok=True)
-        aa_glb_standalone.export_fast_standalone_glb(after_spec, glb_path)
 
         if rebuild_ifc:
             os.makedirs(os.path.dirname(ifc_path), exist_ok=True)
