@@ -1,0 +1,12 @@
+# Open-Source GitHub Surfacing & CAD Skill Ecosystem Reference
+
+This document maps the open-source GitHub NURBS surfacing tools, libraries, and agent CAD skills integrated into `sculptural-nurbs-surfacing` onto executable `build123d 0.13.0` + `OCP` APIs in this workspace.
+
+| Upstream Project / Skill | Core Contribution / Technique | Local `build123d 0.13.0` / `OCP` Mapping |
+| :--- | :--- | :--- |
+| **`gongfan99/ocp_gordon`** & **`rainman110/occ_gordon`** (DLR TiGL / FreeCAD Curves) | Transfinite Gordon surface interpolation across intersecting `u` profile curves and `v` guide curves for smooth multi-rail aero canopies & fairings. | `bd.Face.make_gordon_surface(profiles, guides, tolerance=1e-3)` + `bd.Solid.thicken(...)` (`make_gordon_network_solid`) |
+| **`chisomobanzi/Serpentine3D`** | Rhino-style NURBS surfacing vocabulary (`NetworkSrf`, `Sweep2`, `BlendSrf`, `VariableFillet`, Zebra & Curvature analysis). | `Face.make_bezier_surface`, `Face.make_gordon_surface`, `Face.make_surface_patch`, `BRepFilletAPI_MakeFillet` (`ChFi3d_QuasiAngular`), Cycles `Light Tunnel` / `Zebra` / `Iso-Angle` shaders |
+| **`jdilla1277/agentcad-skill`** & **`mlightcad/awesome-cad-agent`** | Closed-loop agentic CAD workflow (`Inspect -> Specify -> Build -> Visual Critique -> Validate -> Deliver`) with strict B-rep validity assertions (`is_valid`, `solids==1`). | Fast Cycles visual critique gate (`v17_concept_vs_cad_comparison.png`) prior to unfiltered full-bike zero-collision & dynamic clearance gates |
+| **`awesome-skills/rhino-grasshopper-expert`** & **`daniel-locatelli/skills`** | Parametric CV-grid panelization, inflection-free highlight control, and curvature-adaptive surface sculpting. | Rational Bézier CV grids `[row][col]` with pinched ridge rows and weight tuning `w = 1.6..2.4` (`make_rational_flame_solid`) |
+| **`opencode-skills/blender-hard-surface-modeling`** | Multi-plane beveled chamfers, shadow-gap layering, and negative-volume concave relief to eliminate boxy/toy silhouettes. | Stepped return flanges (`trim_sculpted_slab_with_return_flange`), concave air scoops, 3-plane pannier chamfers, and conformal `2.2 mm` VDI-27 dark reveals |
+| **`orbingol/NURBS-Python` (`geomdl`)** & **`turbo-sim/nurbspy`** | Pure mathematical rational B-spline / Bézier weighting and degree elevation intuition. | Rational weight matrices passed directly into `bd.Face.make_bezier_surface(pts, weights)` |

@@ -40,3 +40,12 @@ deploy/demo/admin_remote.enabled
 
 # open-source 3D generators (TripoSR etc.): cloned repos, venvs and model weights
 engines/
+
+# local showcase, CAD/Blender output & screenshot workspaces (non-source artifacts)
+giao-sep/
+ho-so-mau/
+moto-j20-class-a/
+moto-nt1100-patrol-bodywork/
+moto-nt1100-sovereign/
+moto-sovereign-studio/
+ui-shots-editor/

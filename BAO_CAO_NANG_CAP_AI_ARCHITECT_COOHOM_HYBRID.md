@@ -7,7 +7,7 @@
 
 ## 1. Tóm tắt ngắn gọn
 
-Chúng ta đã hoàn tất **8 nâng cấp lớn** (5 nâng cấp tốc độ lõi Hybrid + 3 nâng cấp công cụ Agent-First & Khôi phục 1 chạm) ngay trên **1 máy chủ GPU RTX 3060 hiện có**, chưa cần thuê thêm cụm máy chủ đám mây:
+Chúng ta đã hoàn tất **11 nâng cấp lớn** (5 nâng cấp tốc độ lõi Hybrid + 3 nâng cấp công cụ Agent-First & Khôi phục 1 chạm + nối Chat tự chủ & trọn bộ Hồ sơ kỹ thuật MEP/Kết cấu chuẩn Revit/TCVN) ngay trên **1 máy chủ GPU RTX 3060 hiện có**, chưa cần thuê thêm cụm máy chủ đám mây:
 
 | Hạng mục | Trước đây | Sau khi nâng cấp (đo thực tế) | Ý nghĩa với khách hàng & doanh nghiệp |
 |---|---|---|---|
@@ -19,6 +19,9 @@ Chúng ta đã hoàn tất **8 nâng cấp lớn** (5 nâng cấp tốc độ l�
 | **6. Khôi phục 1 chạm & Nhật ký AI (`AI History Rollback`)** | Lịch sử SQLite chỉ xem ở tab phụ; nút Undo thanh công cụ chỉ hoàn tác RAM cục bộ | Nút **«Quay về trước lượt AI»** 1 chạm (**0,88 giây**), so sánh `Δ` trước/sau, Undo/Redo SQLite đồng bộ phím tắt `Ctrl+Z` | Khách hàng yên tâm thử mọi ý tưởng với AI — không ưng ý có thể quay về ngay trạng thái trước lượt sửa của AI chỉ với 1 bấm. |
 | **7. Auto Lam thông minh theo Hướng Nắng (`bim_add_louver_system`)** | Chưa có công cụ tự phân tích nắng Tây và tự khoét lam qua cửa | AI tự chọn mặt tiền hướng Tây, xoay góc lam `30°`, tự khoét tránh cửa/ban công, bóc chuẩn **mét dài (`md`)** vào BOQ trong **0,64 giây** | Vừa tạo điểm nhấn mặt tiền nhà phố chống nắng nóng thực tế tại VN, vừa tính ra ngay **mét dài thanh lam** trong bảng dự toán. |
 | **8. Mái Nhà Việt Thông Minh (`bim_build_vn_smart_roof`)** | Chỉ dựng khối mái đơn giản, tính dự toán thô theo `m²` mặt bằng | Hỗ trợ **Mái Nhật / Mái Thái / Mansard**, dựng khung vì kèo thép nhẹ, đếm chuẩn **số viên ngói (`viên`), `kg` thép kèo, `md` ngói nóc** trong **0,64–0,73 giây** (chống tính trùng) | Báo giá chính xác từng **viên ngói & kg thép vì kèo** theo đúng chuẩn mái Việt, loại bỏ sai lệch bóc tách thủ công. |
+| **9. AI Chat tự gọi Auto Lam & Mái Việt linh hoạt** | Đã có tool MCP/RPC nhưng luồng chat chính chưa nối trực tiếp | Nối thẳng bộ phân tích ngôn ngữ linh hoạt (`chat_router.py` + `aa_chat_nlp.py`), hiểu diễn đạt tự nhiên tiếng Việt (chống nắng Tây, lam gỗ/nhôm, đổi mái Nhật/Thái/Mansard) qua cổng Preview -> Apply | Khách hàng chỉ cần nhắn tự nhiên, AI tự chọn đúng hướng mặt tiền, thông số lam/mái, dựng 3D & cập nhật BOQ đồng bộ. |
+| **10. Bộ Hồ sơ MEP E/M/P chuẩn 32 trang A3, DXF & đồng bộ IFC4/BOQ/Clash** | Bản vẽ MEP gộp chung 6 trang sơ bộ; thiếu điều hòa HVAC, tách lớp DXF & phóng to WC `1:25` | Xuất tách riêng **`Ho_So_Ban_Ve_Dien_Nuoc_MEP_A3.pdf`** (`E100–E114`, `M100–M104`, `P100–P117`, trục đo 3D vector + chi tiết WC `1:25`), **`Ban_Ve_MEP_AutoCAD.dxf`** tách 25 layer chuẩn CAD, đồng bộ **100% IFC4 + Clash Check + Dự toán BOQ** | Đủ chuẩn hồ sơ thi công cơ điện nước thực tế tại Việt Nam (**1 nguồn sự thật**: 3D IFC4 = Bản vẽ PDF/DXF = Tiền BOQ). |
+| **11. Bộ Hồ sơ Kết cấu BTCT A3 chuẩn TCVN 5574 (`S100–S110`)** | Bản vẽ kết cấu mới dừng ở 1–2 tờ sơ bộ ghép chung hồ sơ Kiến trúc | Tách riêng **`Ho_So_Ban_Ve_Ket_Cau_A3.pdf`** (`S100–S110`: móng, cổ cột, dầm sàn theo tầng điển hình, thép cột/dầm/sàn âm WC `-50mm`, cầu thang & BBS) giữ nghiêm ranh giới an toàn `Null != 0` | Khách hàng & nhà thầu có hồ sơ kết cấu riêng rành mạch, nhưng **tuyệt đối không bịa khối lượng thép duyệt** trước khi Kỹ sư Kết cấu ký tên. |
 
 ---
 
@@ -42,6 +45,7 @@ Các nâng cấp vừa hoàn tất giúp hệ thống hoàn chỉnh cả 4 trụ
 
 - **An toàn dữ liệu khách hàng:** Toàn bộ quá trình đọc ảnh mặt bằng, đọc chữ kích thước, xử lý file AutoCAD, tính toán lam/mái tham số và dựng hình đều chạy **100% nội bộ trên máy chủ của công ty**, không gửi dữ liệu hay bản vẽ của khách hàng ra bên ngoài.
 - **Bảo vệ tài sản 3D công ty:** Khách hàng khi xem trên web chỉ thấy mô hình hiển thị nhẹ, tuyệt đối không thể tải trộm file nội thất chất lượng cao hay file gốc của hãng về máy cá nhân.
-- **Tình trạng kiểm thử tự động (chạy kiểm chứng sau chỉnh sửa cuối):**
-  - **Backend nâng cấp Agent-First & Cấu trúc:** **22/22 bài kiểm tra đạt 100%** (bao gồm 3/3 kiểm tra bất biến cấu trúc, 5/5 nâng cấp Coohom Hybrid, 3/3 Auto Lam / VN Smart Roof / Rollback 1 chạm, 4/4 Profile, 4/4 Model Registry, 3/3 HTTP Worker Pool — hoàn tất trong `47,3 giây`).
-  - **Frontend & Express BFF (`npm run check`):** **Đạt 100%** TypeScript (`tsc` client & server), **5/5** bài kiểm tra giao diện & đồ thị mặt bằng (`agent_first_upgrades.test.mjs`, `coohom_hybrid_frontend.test.mjs`), **3/3** bài kiểm tra kho dự án SQLite, và **Vite production build** đóng gói hoàn chỉnh.
+- **Tình trạng kiểm thử tự động & trình duyệt thực tế (chạy kiểm chứng sau chỉnh sửa cuối):**
+  - **Bộ kiểm thử MEP E/M/P, DXF, Kết cấu TCVN 5574, Chat Parametric Kit & Rollback (6 bộ suite liên quan trực tiếp):** **13/13 ca kiểm thử đạt 100%** (bao gồm `test_mep_shop_drawings_emp` đồng bộ IFC4/BOQ/Clash/DXF `Ban_Ve_MEP_AutoCAD.dxf`, `test_struct_shop_drawings_s100` `S100–S110` giữ chuẩn `Null != 0`, `test_ai_architect_max_mep_bvtc`, `test_ai_architect_bvtc_detailing_upgrade` 4/4, `test_chat_parametric_kit_routing` 3/3, `test_agent_first_parametric_and_rollback` 3/3). *(Lưu ý: 22/22 bài kiểm tra cấu trúc & Coohom Hybrid ở đợt trước cũng đã được xác nhận xanh hoàn toàn).*
+  - **Frontend & Express BFF (`npm run check`):** **Đạt 100%** TypeScript (`tsc` client & server), **5/5** bài kiểm tra giao diện & đồ thị mặt bằng (`agent_first_upgrades.test.mjs`, `coohom_hybrid_frontend.test.mjs`), **3/3** bài kiểm tra kho dự án SQLite, và **Vite production build** (`1,10 giây`).
+  - **Kiểm thử End-to-End trên Google Chrome thực tế:** `0` lỗi Console, `0` request lỗi HTTP; mở trực tiếp Stage 10 xem trước mượt hai bộ PDF A3 nhúng (`Ho_So_Ban_Ve_Dien_Nuoc_MEP_A3.pdf` 32 trang & `Ho_So_Ban_Ve_Ket_Cau_A3.pdf` 10 trang) kèm thẻ tải `DXF` và khung tư vấn AI Chat.
