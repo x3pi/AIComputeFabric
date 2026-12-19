@@ -633,6 +633,9 @@ class AIStageRunner {
       }
       throw new Error(res?.error || 'Chưa nhận được phản hồi tư vấn từ LLM.');
     } catch (err) {
+      if (err?.name === 'AbortError' || err?.isAborted) {
+        return false;
+      }
       architectStore.setWorkflowTrack({ llmBusy: false });
       const msg = `Chưa thể kết nối LLM tư vấn lúc này (${err instanceof Error ? err.message : 'lỗi mạng'}). Bạn có thể thử gửi lại hoặc chuyển thẳng sang Bản vẽ 2D / Dựng 3D.`;
       if (pendingMsg?.id) {

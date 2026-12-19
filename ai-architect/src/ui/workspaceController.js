@@ -632,6 +632,11 @@ export function initWorkspaceController(els, showcaseController) {
     }
   };
 
+  const resolveResBundle = (res) =>
+    res?.bundle || (res?.bundlePatch ? architectStore.mergeCadFabricDeltaPatch(res.bundlePatch) : null);
+
+  const isReqAborted = (err) => Boolean(err && (err.name === 'AbortError' || err.isAborted));
+
   const performUnifiedUndo = () => {
     const st = architectStore.getState();
     if (st.cadfabric?.active && st.cadfabric?.projectId && cfHistoryState.canUndo) {
@@ -641,7 +646,8 @@ export function initWorkspaceController(els, showcaseController) {
         .then((res) => {
           loadedOpenBimKey = '';
           architectStore.setLastEditFeedback(null);
-          if (res?.bundle) architectStore.syncCadFabricMutation(res.bundle);
+          const nextBundle = resolveResBundle(res);
+          if (nextBundle) architectStore.syncCadFabricMutation(nextBundle);
           window.dispatchEvent(new CustomEvent('cadfabric:history-changed', { detail: { history: res?.history } }));
           architectStore.showToast(`Đã hoàn tác: ${(res?.summaryVi || [])[0] || res?.undoneTxUid || 'SQLite Undo'}`);
         })
@@ -659,7 +665,8 @@ export function initWorkspaceController(els, showcaseController) {
         .redoHistory(st.cadfabric.projectId, { rev: st.cadfabric.rev || 'rev1', rebuildIfc: st.currentStage === 5 })
         .then((res) => {
           loadedOpenBimKey = '';
-          if (res?.bundle) architectStore.syncCadFabricMutation(res.bundle);
+          const nextBundle = resolveResBundle(res);
+          if (nextBundle) architectStore.syncCadFabricMutation(nextBundle);
           window.dispatchEvent(new CustomEvent('cadfabric:history-changed', { detail: { history: res?.history } }));
           architectStore.showToast(`Đã làm lại: ${(res?.summaryVi || [])[0] || res?.redoneTxUid || 'SQLite Redo'}`);
         })
@@ -700,13 +707,15 @@ export function initWorkspaceController(els, showcaseController) {
         const res = await cadfabricService.updateBimParams(cur.cadfabric.projectId, {
           rev: cur.cadfabric.rev || 'rev1',
           params: cur.bim?.params || paramsPatch || {},
-          rebuildIfc: true,
+          rebuildIfc: cur.currentStage === 5,
         });
-        if (res?.ok && res.bundle) {
-          architectStore.syncCadFabricMutation(res.bundle);
+        const nextBundle = resolveResBundle(res);
+        if (res?.ok && nextBundle) {
+          architectStore.syncCadFabricMutation(nextBundle);
           architectStore.showToast('Đã đồng bộ tham số BIM & GLB phân tầng AI Architect');
         }
       } catch (err) {
+        if (isReqAborted(err)) return;
         architectStore.showToast(err?.message || 'Lỗi đồng bộ tham số BIM AI Architect');
       }
     }, delayMs);
@@ -758,8 +767,9 @@ export function initWorkspaceController(els, showcaseController) {
           autoFit: Boolean(opts.autoFit),
           apply: Boolean(opts.apply ?? opts.autoFit),
         });
-        if (res?.ok && res.bundle) {
-          architectStore.syncCadFabricMutation(res.bundle);
+        const nextBundle = resolveResBundle(res);
+        if (res?.ok && nextBundle) {
+          architectStore.syncCadFabricMutation(nextBundle);
           const fitNote = res.autoFitSuggestion?.note || res.simulation?.summary_vi;
           if (opts.autoFit && fitNote) {
             architectStore.addAssistantMessage(fitNote, {
@@ -768,6 +778,7 @@ export function initWorkspaceController(els, showcaseController) {
           }
         }
       } catch (err) {
+        if (isReqAborted(err)) return;
         architectStore.showToast(err?.message || 'Lỗi tính khái toán AI Architect');
       }
     }, delayMs);
@@ -1377,7 +1388,16 @@ export function initWorkspaceController(els, showcaseController) {
     }
 
     let dockHtml = '';
-    if (stId === 2) {
+    if (stId === 1) {
+      dockHtml = `
+        <div class="studio-quick-dock">
+          <span class="studio-dock-lbl"><strong>Chặng 01 · Khối 3D nhanh</strong> · Tự động đồng bộ bảng vật liệu LLM</span>
+          <span class="studio-dock-sep" aria-hidden="true"></span>
+          <button type="button" class="studio-dock-chip" data-chat-action="track-toggle-3d-massing">📷 Quay về ảnh ý tưởng</button>
+          <button type="button" class="studio-dock-chip is-accent" data-chat-action="track-build-3d-direct">Dựng 3D &amp; Hồ sơ →</button>
+        </div>
+      `;
+    } else if (stId === 2) {
       const partId = state.studio?.selectedPart || 'walls';
       const partMeta = STUDIO_PARTS.find((p) => p.id === partId) || STUDIO_PARTS[0];
       dockHtml = `
@@ -2268,6 +2288,13 @@ export function initWorkspaceController(els, showcaseController) {
       !isSovereignInPlaceStage &&
       (hasServerCadBundle || isMockBackendMode());
 
+    const isStage1Massing3D =
+      state.viewMode === 'workspace' &&
+      state.activeTopNav === 'chat' &&
+      state.currentStage === 1 &&
+      state.workflowTrack?.conceptPhase !== 'interior' &&
+      Boolean(state.workflowTrack?.preview3dMassing);
+
     const is3DStageContext =
       isAccountRegistered &&
       !isAwaitingServerBuild &&
@@ -2283,7 +2310,8 @@ export function initWorkspaceController(els, showcaseController) {
 
     const isImageGalleryOnStage2 =
       state.currentStage === 2 && state.exterior?.phase === '3d' && state.rightViewTab === 'image';
-    const is3DStudioVisible = is3DStageContext && !isSynced2DActiveOn3DStage && !isImageGalleryOnStage2;
+    const is3DStudioVisible =
+      (is3DStageContext && !isSynced2DActiveOn3DStage && !isImageGalleryOnStage2) || isStage1Massing3D;
     const isLive3DBuilding =
       is3DStudioVisible && (state.stageMode === 'designing' || Boolean(state.studio?.isBuilding3D));
 
@@ -2521,7 +2549,7 @@ export function initWorkspaceController(els, showcaseController) {
     // and also in Expanded Design Mode on 3D stages so the house is completely unobstructed.
     const hideStageContent =
       is3DStudioVisible &&
-      (isDesignModeEffective || (state.stageMode === 'designing' && !isSovereignInPlaceStage));
+      (isStage1Massing3D || isDesignModeEffective || (state.stageMode === 'designing' && !isSovereignInPlaceStage));
 
     els.wsStageContent.hidden = hideStageContent;
     if (hideStageContent) {
@@ -3193,7 +3221,8 @@ export function initWorkspaceController(els, showcaseController) {
               deltaCostVnd: Number(res?.metrics?.deltaCostVnd || 0),
               createdAt: Date.now(),
             });
-            if (res?.bundle) architectStore.syncCadFabricMutation(res.bundle);
+            const nextBundle = resolveResBundle(res);
+            if (nextBundle) architectStore.syncCadFabricMutation(nextBundle);
             window.dispatchEvent(new CustomEvent('cadfabric:history-changed', { detail: { history: res?.history } }));
             architectStore.recordUserChoice('Giữ thay đổi (Áp dụng)', {
               sourceMessageId,
@@ -3238,7 +3267,8 @@ export function initWorkspaceController(els, showcaseController) {
           .then((res) => {
             loadedOpenBimKey = '';
             architectStore.setLastEditFeedback(null);
-            if (res?.bundle) architectStore.syncCadFabricMutation(res.bundle);
+            const nextBundle = resolveResBundle(res);
+            if (nextBundle) architectStore.syncCadFabricMutation(nextBundle);
             window.dispatchEvent(new CustomEvent('cadfabric:history-changed', { detail: { history: res?.history } }));
             architectStore.recordUserChoice('Hoàn tác (Undo)', { sourceMessageId });
             architectStore.showToast(`Đã hoàn tác thao tác ${(res?.summaryVi || [])[0] || res?.undoneTxUid || ''}.`);
@@ -3463,6 +3493,15 @@ export function initWorkspaceController(els, showcaseController) {
       if (actionType === 'track-toggle-concept-compare') {
         const curTrack = architectStore.getState().workflowTrack || {};
         architectStore.setWorkflowTrack({ conceptCompareMode: !curTrack.conceptCompareMode });
+        return;
+      }
+      if (actionType === 'track-toggle-3d-massing') {
+        const curTrack = architectStore.getState().workflowTrack || {};
+        architectStore.setWorkflowTrack({
+          activeTrack: 'concept',
+          conceptPhase: 'exterior',
+          preview3dMassing: !curTrack.preview3dMassing,
+        });
         return;
       }
       if (actionType === 'track-pick-concept-version') {
@@ -4557,7 +4596,8 @@ export function initWorkspaceController(els, showcaseController) {
             loadedOpenBimKey = '';
             architectStore.setStudioPreviewOverlay(null);
             architectStore.setLastEditFeedback(null);
-            if (res?.bundle) architectStore.syncCadFabricMutation(res.bundle);
+            const nextBundle = resolveResBundle(res);
+            if (nextBundle) architectStore.syncCadFabricMutation(nextBundle);
             window.dispatchEvent(new CustomEvent('cadfabric:history-changed', { detail: { history: res?.history } }));
             architectStore.showToast(`Đã quay về mốc trước lượt AI (${targetUid}).`);
           })
@@ -4613,7 +4653,8 @@ export function initWorkspaceController(els, showcaseController) {
           .rollbackHistory(st.cadfabric.projectId, { rev: st.cadfabric.rev || 'rev1', txUid, rebuildIfc: st.currentStage === 5 })
           .then((res) => {
             loadedOpenBimKey = '';
-            if (res?.bundle) architectStore.syncCadFabricMutation(res.bundle);
+            const nextBundle = resolveResBundle(res);
+            if (nextBundle) architectStore.syncCadFabricMutation(nextBundle);
             window.dispatchEvent(new CustomEvent('cadfabric:history-changed', { detail: { history: res?.history } }));
             architectStore.showToast(`Đã khôi phục mô hình về mốc ${txUid}.`);
           })
@@ -6051,7 +6092,8 @@ export function initWorkspaceController(els, showcaseController) {
         cadfabricService
           .resolveMepClashes(stAll.cadfabric.projectId, { rev: stAll.cadfabric.rev || 'rev1' })
           .then((res) => {
-            if (res?.bundle) architectStore.syncCadFabricMutation(res.bundle);
+            const nextBundle = resolveResBundle(res);
+            if (nextBundle) architectStore.syncCadFabricMutation(nextBundle);
             const clashes = res?.clashes || [];
             architectStore.setState({
               mep: {
@@ -6090,7 +6132,8 @@ export function initWorkspaceController(els, showcaseController) {
         cadfabricService
           .optimizeBoq(stAll.cadfabric.projectId, { rev: stAll.cadfabric.rev || 'rev1', tierId })
           .then((res) => {
-            if (res?.bundle) architectStore.syncCadFabricMutation(res.bundle);
+            const nextBundle = resolveResBundle(res);
+            if (nextBundle) architectStore.syncCadFabricMutation(nextBundle);
             const totalM = Math.round(((res?.summary?.known_combined_subtotal_vnd || 0) / 1e6));
             architectStore.addAssistantMessage(
               nextOpt

@@ -209,6 +209,7 @@ class ArchitectStore {
         conceptPhase: 'exterior', // 'exterior' | 'interior'
         conceptRoomId: 'living', // 'living' | 'kitchen' | 'bedroom' | 'bathroom'
         conceptCompareMode: false,
+        preview3dMassing: false,
         conceptPreviews: { exterior: null, exteriorOriginal: null, interior: {}, interiorOriginal: {} },
         conceptVersions: [],
         exteriorReady: false,
@@ -1190,12 +1191,14 @@ class ArchitectStore {
           staleStages: cur.staleStages || [],
           uiPayload: this._buildCadFabricUiSyncPayload({ resyncArchitecture: wantResync }),
         });
-        if (resp?.bundle) {
-          this.syncCadFabricMutation(resp.bundle, { activateGlb: false, clearStale: true });
+        const nextBundle = resp?.bundle || (resp?.bundlePatch ? this.mergeCadFabricDeltaPatch(resp.bundlePatch) : null);
+        if (nextBundle) {
+          this.syncCadFabricMutation(nextBundle, { activateGlb: false, clearStale: true });
         }
         await projectPersistenceService.saveProjectNow(this.state).catch(() => {});
         await this.refreshSavedProjects();
       } catch (err) {
+        if (err?.name === 'AbortError' || err?.isAborted) return;
         this.showToast(`Đồng bộ dự án backend: ${err?.message || 'Thử lại sau'}`);
       }
     }, delayMs);
@@ -1216,12 +1219,13 @@ class ArchitectStore {
           staleStages: stale,
           uiPayload: this._buildCadFabricUiSyncPayload({ resyncArchitecture: true }),
         });
-        if (resp?.bundle) {
-          this.syncCadFabricMutation(resp.bundle, { activateGlb: false, clearStale: true });
+        const nextBundle = resp?.bundle || (resp?.bundlePatch ? this.mergeCadFabricDeltaPatch(resp.bundlePatch) : null);
+        if (nextBundle) {
+          this.syncCadFabricMutation(nextBundle, { activateGlb: false, clearStale: true });
         }
         await projectPersistenceService.saveProjectNow(this.state).catch(() => {});
         await this.refreshSavedProjects();
-        const m2 = resp?.bundle?.budget?.detailedBoqM;
+        const m2 = nextBundle?.budget?.detailedBoqM;
         const m2Str = m2 ? ` (BOQ mới: ${(m2 / 1000).toFixed(2).replace('.', ',')} tỷ đ)` : '';
         this.addAssistantMessage(
           `Đã đồng bộ trực tiếp với AI Architect (Kết cấu TCVN, pin Nội thất, MEP Clash, QTO/BOQ & bản vẽ kỹ thuật) cho ${count} giai đoạn kế tiếp${m2Str}.`,
@@ -1230,6 +1234,7 @@ class ArchitectStore {
         this.showToast('Đã đồng bộ toàn bộ dữ liệu kỹ thuật & BOQ.');
         return;
       } catch (err) {
+        if (err?.name === 'AbortError' || err?.isAborted) return;
         this.setState({ staleStages: stale });
         this.showToast(`Lỗi đồng bộ AI Architect: ${err?.message || 'Vui lòng thử lại'}`);
         return;
@@ -2303,8 +2308,39 @@ class ArchitectStore {
     );
   }
 
+  mergeCadFabricDeltaPatch(patch) {
+    if (!patch || typeof patch !== 'object') return null;
+    const base = this.state.cadfabric?.bundle;
+    if (!base || typeof base !== 'object') return null;
+    const prevAssets = base.assets || {};
+    const ap = patch.assetsPatch || {};
+    const mergedAssets = {
+      ...prevAssets,
+      ...(ap.glbUrl !== undefined ? { glbUrl: ap.glbUrl } : {}),
+      ...(ap.ifcUrl !== undefined ? { ifcUrl: ap.ifcUrl } : {}),
+      ...(ap.heroExterior !== undefined ? { heroExterior: ap.heroExterior } : {}),
+    };
+    return {
+      ...base,
+      project: patch.project || base.project,
+      requirements: patch.requirements || base.requirements,
+      areas: patch.areas || base.areas,
+      cadModel: patch.cadModel || base.cadModel,
+      floorplan: patch.floorplan || base.floorplan,
+      budget: patch.budget || base.budget,
+      structureCheck: patch.structureCheck !== undefined ? patch.structureCheck : base.structureCheck,
+      mepClashReport: patch.mepClashReport !== undefined ? patch.mepClashReport : base.mepClashReport,
+      mepClashes: Array.isArray(patch.mepClashes) ? patch.mepClashes : base.mepClashes,
+      sync2d3d: patch.sync2d3d || base.sync2d3d,
+      assets: mergedAssets,
+    };
+  }
+
   syncCadFabricMutation(bundle, { activateGlb = false, clearStale = false } = {}) {
-    if (!bundle || !bundle.project) return;
+    if (!bundle) return;
+    const resolvedBundle = bundle.isDeltaPatch ? this.mergeCadFabricDeltaPatch(bundle) : bundle;
+    if (!resolvedBundle || !resolvedBundle.project) return;
+    bundle = resolvedBundle;
     if (this.state.studio?.previewOverlay) {
       this.setState(
         {
@@ -4193,11 +4229,30 @@ class ArchitectStore {
     };
 
     const updatedTitle = `${nextFlow.detectedHouseTypeLabel || 'Nhà ở'} ${nextReq.floors || 2} tầng ${String(nextReq.style || 'hiện đại').toLowerCase()}`.trim();
+    const curMats = this.state.studio?.partMaterials || {};
+    const curModified = this.state.studio?.modifiedParts || {};
+    const nextPartMaterials = {
+      ...curMats,
+      ...(extPatch.paintColorHex ? { walls: { ...(curMats.walls || {}), colorHex: extPatch.paintColorHex } } : {}),
+      ...(extPatch.facadeAccentHex ? { facade: { ...(curMats.facade || {}), colorHex: extPatch.facadeAccentHex } } : {}),
+      ...(extPatch.roofColorHex ? { roof: { ...(curMats.roof || {}), colorHex: extPatch.roofColorHex } } : {}),
+    };
+    const nextModified = {
+      ...curModified,
+      ...(extPatch.paintColorHex ? { walls: true } : {}),
+      ...(extPatch.facadeAccentHex ? { facade: true } : {}),
+      ...(extPatch.roofColorHex ? { roof: true } : {}),
+    };
 
     this.setState({
       requirements: nextReq,
       exterior: nextExt,
       interior: nextIntr,
+      studio: {
+        ...this.state.studio,
+        partMaterials: nextPartMaterials,
+        modifiedParts: nextModified,
+      },
       projectTitle: this.state.selectedDesignTemplate?.source === 'custom-upload' ? this.state.projectTitle : updatedTitle,
       stage1Flow: nextFlow,
       ...(curSelTpl

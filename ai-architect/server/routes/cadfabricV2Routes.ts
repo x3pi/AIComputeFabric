@@ -11,12 +11,23 @@ import {
 } from '../authMiddleware.ts';
 import { projectRepo } from '../billingStore.ts';
 import {
+  buildCadFabricDeltaPatch,
   buildCadFabricPresentationBundle,
   getRuntimeProjectsRootDir,
   resolveProjectDir,
   sanitizePublicAiSynthesis,
 } from '../cadfabricAdapter.ts';
 import { cadfabricRpc } from '../cadfabricRpc.ts';
+
+function buildBundleResponseFields(projectId: string, rev: string, req: Request): Record<string, any> {
+  const wantsDelta = req.body?.bundleMode === 'delta' || req.query?.bundleMode === 'delta';
+  if (wantsDelta) {
+    const bundlePatch = buildCadFabricDeltaPatch(projectId, rev);
+    return bundlePatch ? { bundlePatch } : {};
+  }
+  const bundle = buildCadFabricPresentationBundle(projectId, rev);
+  return bundle ? { bundle } : {};
+}
 
 function sanitizeGenerateAssetPath(rawPath: unknown, ext: string): string | undefined {
   const raw = String(rawPath || '').trim();
@@ -468,8 +479,7 @@ export function registerCadFabricV2Routes(app: Express): void {
         params: req.body?.params || {},
         rebuildIfc: Boolean(req.body?.rebuildIfc),
       });
-      const bundle = buildCadFabricPresentationBundle(projectId, rev);
-      res.json({ ...result, bundle });
+      res.json({ ...result, ...buildBundleResponseFields(projectId, rev, req) });
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Không thể cập nhật tham số BIM AI Architect.';
       if (msg.includes('đang bị khóa')) {
@@ -502,8 +512,7 @@ export function registerCadFabricV2Routes(app: Express): void {
         finishHex: req.body?.finishHex || null,
         posNorm: Array.isArray(req.body?.posNorm) ? req.body.posNorm : null,
       });
-      const bundle = buildCadFabricPresentationBundle(projectId, rev);
-      res.json({ ...result, bundle });
+      res.json({ ...result, ...buildBundleResponseFields(projectId, rev, req) });
     } catch (err) {
       res.status(400).json({
         ok: false,
@@ -666,8 +675,8 @@ export function registerCadFabricV2Routes(app: Express): void {
         concreteGrade: req.body?.concreteGrade || '',
         steelGrade: req.body?.steelGrade || '',
       });
-      const bundle = buildCadFabricPresentationBundle(projectId, rev);
-      res.json({ ...result, bundle });
+      const bundleField = buildBundleResponseFields(projectId, rev, req);
+      res.json({ ...result, ...bundleField });
     } catch (err) {
       res.status(400).json({
         ok: false,
@@ -896,7 +905,8 @@ export function registerCadFabricV2Routes(app: Express): void {
           });
         }
       }
-      res.json({ ...result, bundle });
+      const bundleFields = buildBundleResponseFields(projectId, rev, req);
+      res.json({ ...result, ...bundleFields });
     } catch (err) {
       res.status(400).json({
         ok: false,
@@ -1314,8 +1324,8 @@ export function registerCadFabricV2Routes(app: Express): void {
             result?.applied ||
             result?.createdRevision)
       );
-      const bundle = shouldAttachBundle ? buildCadFabricPresentationBundle(projectId, activeRev) : null;
-      res.json({ ...result, rev: activeRev, ...(bundle ? { bundle } : {}) });
+      const bundleFields = shouldAttachBundle ? buildBundleResponseFields(projectId, activeRev, req) : {};
+      res.json({ ...result, rev: activeRev, ...bundleFields });
     } catch (err) {
       res.status(400).json({
         ok: false,
@@ -1614,8 +1624,8 @@ export function registerCadFabricV2Routes(app: Express): void {
         rev,
         rebuildIfc: req.body?.rebuildIfc === true,
       });
-      const bundle = result?.ok ? buildCadFabricPresentationBundle(projectId, rev) : null;
-      res.json({ ...result, rev, ...(bundle ? { bundle } : {}) });
+      const bundleFields = result?.ok ? buildBundleResponseFields(projectId, rev, req) : {};
+      res.json({ ...result, rev, ...bundleFields });
     } catch (err) {
       res.status(400).json({
         ok: false,
@@ -1638,8 +1648,8 @@ export function registerCadFabricV2Routes(app: Express): void {
         rev,
         rebuildIfc: req.body?.rebuildIfc === true,
       });
-      const bundle = result?.ok ? buildCadFabricPresentationBundle(projectId, rev) : null;
-      res.json({ ...result, rev, ...(bundle ? { bundle } : {}) });
+      const bundleFields = result?.ok ? buildBundleResponseFields(projectId, rev, req) : {};
+      res.json({ ...result, rev, ...bundleFields });
     } catch (err) {
       res.status(400).json({
         ok: false,
@@ -1664,8 +1674,8 @@ export function registerCadFabricV2Routes(app: Express): void {
         txUid,
         rebuildIfc: req.body?.rebuildIfc === true,
       });
-      const bundle = result?.ok ? buildCadFabricPresentationBundle(projectId, rev) : null;
-      res.json({ ...result, rev, ...(bundle ? { bundle } : {}) });
+      const bundleFields = result?.ok ? buildBundleResponseFields(projectId, rev, req) : {};
+      res.json({ ...result, rev, ...bundleFields });
     } catch (err) {
       res.status(400).json({
         ok: false,
@@ -1837,8 +1847,8 @@ export function registerCadFabricV2Routes(app: Express): void {
         rebuildDrawings: req.body?.rebuildDrawings === true,
       });
       const activeRev = String(result?.rev || rev);
-      const bundle = result?.ok ? buildCadFabricPresentationBundle(projectId, activeRev) : null;
-      res.json({ ...result, rev: activeRev, ...(bundle ? { bundle } : {}) });
+      const bundleFields = result?.ok ? buildBundleResponseFields(projectId, activeRev, req) : {};
+      res.json({ ...result, rev: activeRev, ...bundleFields });
     } catch (err) {
       res.status(400).json({
         ok: false,

@@ -2367,6 +2367,51 @@ export function sanitizePublicAiSynthesis(raw: any): Record<string, any> | null 
   return out;
 }
 
+const MAX_BUNDLE_CACHE_ENTRIES = 24;
+const bundleCache = new Map<string, { sig: string; bundle: any; ts: number }>();
+
+function statStampFast(p: string): string {
+  try {
+    if (!fs.existsSync(p)) return '0';
+    const st = fs.statSync(p);
+    return `${st.mtimeMs}:${st.size}`;
+  } catch {
+    return '0';
+  }
+}
+
+function computeBundleCacheSig(projectDir: string, rev: string, revDir: string): string {
+  const paths = [
+    path.join(revDir, 'design_spec.json'),
+    path.join(revDir, 'cost', 'estimate.json'),
+    path.join(revDir, 'cost', 'areas.json'),
+    path.join(revDir, 'cost', 'quick_estimate.json'),
+    path.join(revDir, 'build', 'design.ifc'),
+    path.join(revDir, 'build', 'structure_check.json'),
+    path.join(revDir, 'build', 'check_report.json'),
+    path.join(revDir, 'build', 'construction_readiness_audit.json'),
+    path.join(revDir, 'reports', 'clash_report.json'),
+    path.join(revDir, 'drawings', 'dossier_quality_scorecard.json'),
+    path.join(revDir, 'sovereign_studio', 'sovereign_metrics.json'),
+    path.join(revDir, 'sovereign_dossier', 'dossier_live_status.json'),
+    path.join(revDir, 'approvals.json'),
+    path.join(revDir, 'flow', 'state.json'),
+    path.join(projectDir, 'inputs', 'locks.json'),
+    path.join(projectDir, 'inputs', 'ui_design_context.json'),
+    path.join(projectDir, 'pricebook.json'),
+    path.join(revDir, 'drawings'),
+    path.join(revDir, 'sovereign_studio', 'renders'),
+    path.join(revDir, 'archviz', 'renders'),
+    path.join(revDir, 'ai_architect'),
+    path.join(revDir, 'cost'),
+    path.join(revDir, 'build'),
+    path.join(projectDir, 'inputs'),
+    path.join(projectDir, `Ho_So_Ban_Giao_${rev}_Full.zip`),
+    path.join(projectDir, `Ho_So_Ban_Giao_${rev}_AIArchitect.zip`),
+  ];
+  return paths.map((p) => statStampFast(p)).join('|');
+}
+
 export function buildCadFabricPresentationBundle(projectId: string, requestedRev?: string) {
   const projects = discoverCadFabricProjects();
   const project = projects.find((p) => p.id === projectId);
@@ -2375,7 +2420,17 @@ export function buildCadFabricPresentationBundle(projectId: string, requestedRev
   const rev =
     requestedRev && project.revisions.includes(requestedRev) ? requestedRev : project.latestRev;
   const revDir = path.join(project.dirPath, 'revisions', rev);
-  const spec = readJsonSafe(path.join(revDir, 'design_spec.json'));
+  const specPath = path.join(revDir, 'design_spec.json');
+  if (!fs.existsSync(specPath)) return null;
+
+  const cacheKey = `${project.id}:${rev}`;
+  const cacheSig = computeBundleCacheSig(project.dirPath, rev, revDir);
+  const cached = bundleCache.get(cacheKey);
+  if (cached && cached.sig === cacheSig) {
+    return cached.bundle;
+  }
+
+  const spec = readJsonSafe(specPath);
   if (!spec) return null;
 
   const estimate = readJsonSafe(path.join(revDir, 'cost', 'estimate.json'));
@@ -2504,7 +2559,7 @@ export function buildCadFabricPresentationBundle(projectId: string, requestedRev
   const purposeLabel =
     spec.building_type === 'fnb_shophouse' ? 'Nhà hàng F&B · Kinh doanh ẩm thực' : 'Công trình kiến trúc BIM';
 
-  return {
+  const resultBundle = {
     ok: true,
     project: {
       id: project.id,
@@ -2684,6 +2739,38 @@ export function buildCadFabricPresentationBundle(projectId: string, requestedRev
         storeysCount: cadModel.storeys.filter((s: any) => !s.isRoof).length,
       };
     })(),
+  };
+
+  if (bundleCache.size >= MAX_BUNDLE_CACHE_ENTRIES) {
+    const oldestKey = bundleCache.keys().next().value;
+    if (oldestKey !== undefined) bundleCache.delete(oldestKey);
+  }
+  bundleCache.set(cacheKey, { sig: cacheSig, bundle: resultBundle, ts: Date.now() });
+  return resultBundle;
+}
+
+export function buildCadFabricDeltaPatch(projectId: string, requestedRev?: string) {
+  const full = buildCadFabricPresentationBundle(projectId, requestedRev);
+  if (!full) return null;
+  return {
+    isDeltaPatch: true,
+    projectId: full.project?.id || projectId,
+    rev: full.project?.rev || requestedRev || 'rev1',
+    project: full.project,
+    requirements: full.requirements,
+    areas: full.areas,
+    cadModel: full.cadModel,
+    floorplan: full.floorplan,
+    budget: full.budget,
+    structureCheck: full.structureCheck,
+    mepClashReport: full.mepClashReport,
+    mepClashes: full.mepClashes,
+    sync2d3d: full.sync2d3d,
+    assetsPatch: {
+      glbUrl: full.assets?.glbUrl || null,
+      ifcUrl: full.assets?.ifcUrl || null,
+      heroExterior: full.assets?.heroExterior || null,
+    },
   };
 }
 

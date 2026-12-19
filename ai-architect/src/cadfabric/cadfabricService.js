@@ -9,6 +9,12 @@ function cfHeaders(extra = {}) {
   };
 }
 
+const inflightControllers = new Map();
+
+function isAbortError(err) {
+  return Boolean(err && (err.name === 'AbortError' || err.isAborted));
+}
+
 async function jsonRequest(url, options = {}) {
   const res = await fetch(url, {
     cache: 'no-store',
@@ -23,11 +29,40 @@ async function jsonRequest(url, options = {}) {
     (Array.isArray(data.issues) ||
       Array.isArray(data.lockedConflicts) ||
       typeof data.replyVi === 'string' ||
-      Boolean(data.bundle));
+      Boolean(data.bundle) ||
+      Boolean(data.bundlePatch));
   if (!res.ok || (data.ok === false && !isBusinessValidationPayload)) {
     throw new Error(data.error || `Lỗi kết nối AI Architect (${res.status})`);
   }
   return data;
+}
+
+async function abortableJsonRequest(channelKey, url, options = {}) {
+  const prev = inflightControllers.get(channelKey);
+  if (prev) {
+    try {
+      prev.abort();
+    } catch {
+      // ignore
+    }
+  }
+  const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  if (ctrl) inflightControllers.set(channelKey, ctrl);
+  try {
+    return await jsonRequest(url, {
+      ...options,
+      ...(ctrl ? { signal: ctrl.signal } : {}),
+    });
+  } catch (err) {
+    if (isAbortError(err)) {
+      err.isAborted = true;
+    }
+    throw err;
+  } finally {
+    if (ctrl && inflightControllers.get(channelKey) === ctrl) {
+      inflightControllers.delete(channelKey);
+    }
+  }
 }
 
 /**
@@ -90,7 +125,7 @@ export const cadfabricService = {
   },
 
   consultConcept(payload) {
-    return jsonRequest('/api/cadfabric/v2/concept/consult', {
+    return abortableJsonRequest('concept-consult', '/api/cadfabric/v2/concept/consult', {
       method: 'POST',
       body: JSON.stringify(payload || {}),
     });
@@ -125,23 +160,23 @@ export const cadfabricService = {
   },
 
   simulateBudget(projectId, { rev = 'rev1', tierId = 'standard', targetBudgetM = 0, autoFit = false, apply = false } = {}) {
-    return jsonRequest(`/api/cadfabric/v2/projects/${encodeURIComponent(projectId)}/budget/simulate`, {
+    return abortableJsonRequest('budget-sim', `/api/cadfabric/v2/projects/${encodeURIComponent(projectId)}/budget/simulate`, {
       method: 'POST',
       body: JSON.stringify({ rev, tierId, targetBudgetM, autoFit, apply }),
     });
   },
 
   syncFloorplan(projectId, { rev = 'rev1', floorplan, freeze = true } = {}) {
-    return jsonRequest(`/api/cadfabric/v2/projects/${encodeURIComponent(projectId)}/floorplan`, {
+    return abortableJsonRequest('floorplan-sync', `/api/cadfabric/v2/projects/${encodeURIComponent(projectId)}/floorplan`, {
       method: 'PUT',
       body: JSON.stringify({ rev, floorplan, freeze }),
     });
   },
 
-  updateBimParams(projectId, { rev = 'rev1', params = {}, rebuildIfc = false } = {}) {
-    return jsonRequest(`/api/cadfabric/v2/projects/${encodeURIComponent(projectId)}/bim-params`, {
+  updateBimParams(projectId, { rev = 'rev1', params = {}, rebuildIfc = false, bundleMode = 'delta' } = {}) {
+    return abortableJsonRequest('bim-params', `/api/cadfabric/v2/projects/${encodeURIComponent(projectId)}/bim-params`, {
       method: 'PATCH',
-      body: JSON.stringify({ rev, params, rebuildIfc }),
+      body: JSON.stringify({ rev, params, rebuildIfc, bundleMode }),
     });
   },
 
@@ -179,17 +214,17 @@ export const cadfabricService = {
     );
   },
 
-  interiorAction(projectId, { rev = 'rev1', fixtureId, action = 'move', viewId = 'cf-int-f1', dxMm = 0, dyMm = 0, rotDelta = 15, newSku = null, finishHex = null, posNorm = null } = {}) {
+  interiorAction(projectId, { rev = 'rev1', fixtureId, action = 'move', viewId = 'cf-int-f1', dxMm = 0, dyMm = 0, rotDelta = 15, newSku = null, finishHex = null, posNorm = null, bundleMode = 'delta' } = {}) {
     return jsonRequest(`/api/cadfabric/v2/projects/${encodeURIComponent(projectId)}/interior/action`, {
       method: 'POST',
-      body: JSON.stringify({ rev, fixtureId, action, viewId, dxMm, dyMm, rotDelta, newSku, finishHex, posNorm }),
+      body: JSON.stringify({ rev, fixtureId, action, viewId, dxMm, dyMm, rotDelta, newSku, finishHex, posNorm, bundleMode }),
     });
   },
 
-  updateStructure(projectId, { rev = 'rev1', foundationType, concreteGrade, steelGrade } = {}) {
+  updateStructure(projectId, { rev = 'rev1', foundationType, concreteGrade, steelGrade, bundleMode = 'delta' } = {}) {
     return jsonRequest(`/api/cadfabric/v2/projects/${encodeURIComponent(projectId)}/structure`, {
       method: 'PATCH',
-      body: JSON.stringify({ rev, foundationType, concreteGrade, steelGrade }),
+      body: JSON.stringify({ rev, foundationType, concreteGrade, steelGrade, bundleMode }),
     });
   },
 
@@ -221,10 +256,10 @@ export const cadfabricService = {
     });
   },
 
-  syncAllStages(projectId, { rev = 'rev1', staleStages = [], uiPayload = null } = {}) {
-    return jsonRequest(`/api/cadfabric/v2/projects/${encodeURIComponent(projectId)}/sync`, {
+  syncAllStages(projectId, { rev = 'rev1', staleStages = [], uiPayload = null, bundleMode = 'delta' } = {}) {
+    return abortableJsonRequest('sync-stages', `/api/cadfabric/v2/projects/${encodeURIComponent(projectId)}/sync`, {
       method: 'POST',
-      body: JSON.stringify({ rev, staleStages, uiPayload }),
+      body: JSON.stringify({ rev, staleStages, uiPayload, bundleMode }),
     });
   },
 
@@ -299,6 +334,7 @@ export const cadfabricService = {
       selectedPart = null,
       penAnnotation = null,
       executionMode = null,
+      bundleMode = 'delta',
     } = {}
   ) {
     return jsonRequest(`/api/cadfabric/v2/projects/${encodeURIComponent(projectId)}/chat-edit`, {
@@ -308,6 +344,7 @@ export const cadfabricService = {
         message,
         stageId,
         createRevision,
+        bundleMode,
         ...(targetGuid ? { targetGuid } : {}),
         ...(selectedPart ? { selectedPart } : {}),
         ...(penAnnotation ? { penAnnotation } : {}),
@@ -372,24 +409,24 @@ export const cadfabricService = {
     );
   },
 
-  undoHistory(projectId, { rev = 'rev1', rebuildIfc = true } = {}) {
+  undoHistory(projectId, { rev = 'rev1', rebuildIfc = true, bundleMode = 'delta' } = {}) {
     return jsonRequest(`/api/cadfabric/v2/projects/${encodeURIComponent(projectId)}/history/undo`, {
       method: 'POST',
-      body: JSON.stringify({ rev, rebuildIfc }),
+      body: JSON.stringify({ rev, rebuildIfc, bundleMode }),
     });
   },
 
-  redoHistory(projectId, { rev = 'rev1', rebuildIfc = true } = {}) {
+  redoHistory(projectId, { rev = 'rev1', rebuildIfc = true, bundleMode = 'delta' } = {}) {
     return jsonRequest(`/api/cadfabric/v2/projects/${encodeURIComponent(projectId)}/history/redo`, {
       method: 'POST',
-      body: JSON.stringify({ rev, rebuildIfc }),
+      body: JSON.stringify({ rev, rebuildIfc, bundleMode }),
     });
   },
 
-  rollbackHistory(projectId, { rev = 'rev1', txUid, rebuildIfc = true } = {}) {
+  rollbackHistory(projectId, { rev = 'rev1', txUid, rebuildIfc = true, bundleMode = 'delta' } = {}) {
     return jsonRequest(`/api/cadfabric/v2/projects/${encodeURIComponent(projectId)}/history/rollback`, {
       method: 'POST',
-      body: JSON.stringify({ rev, txUid, rebuildIfc }),
+      body: JSON.stringify({ rev, txUid, rebuildIfc, bundleMode }),
     });
   },
 
@@ -448,10 +485,10 @@ export const cadfabricService = {
     });
   },
 
-  applyTransaction(projectId, { rev = 'rev1', txUid, rebuildIfc = true, rebuildDrawings = true } = {}) {
+  applyTransaction(projectId, { rev = 'rev1', txUid, rebuildIfc = true, rebuildDrawings = true, bundleMode = 'delta' } = {}) {
     return jsonRequest(`/api/cadfabric/v2/projects/${encodeURIComponent(projectId)}/tx/apply`, {
       method: 'POST',
-      body: JSON.stringify({ rev, txUid, rebuildIfc, rebuildDrawings }),
+      body: JSON.stringify({ rev, txUid, rebuildIfc, rebuildDrawings, bundleMode }),
     });
   },
 

@@ -1190,8 +1190,11 @@ export function initChatController(els, showcaseController, onStartDesign) {
                 createdAt: Date.now(),
               });
             }
-            if (res?.bundle && hasMutation) {
-              architectStore.syncCadFabricMutation(res.bundle);
+            const nextBundle =
+              res?.bundle ||
+              (res?.bundlePatch ? architectStore.mergeCadFabricDeltaPatch(res.bundlePatch) : null);
+            if (nextBundle && hasMutation) {
+              architectStore.syncCadFabricMutation(nextBundle);
             }
             if (hasMutation) {
               window.dispatchEvent(new CustomEvent('cadfabric:history-changed', { detail: { history: res?.history } }));

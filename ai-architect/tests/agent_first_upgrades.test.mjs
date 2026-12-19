@@ -362,3 +362,21 @@ test('3-lane RPC pool, opt-in autoSovereign, live 3D preview overlay & fast delt
   assert.ok(wsSrc.includes('studio-edit-feedback-pill'));
   assert.ok(wsSrc.includes('rebuildIfc: cur.currentStage === 5'));
 });
+
+test('Phase 2 UX & perf: AbortController coalescing, delta bundle merge, Stage 04 3D PiP & Stage 01 3D massing', async () => {
+  const { readFileSync } = await import('node:fs');
+  const svcSrc = readFileSync(new URL('../src/cadfabric/cadfabricService.js', import.meta.url), 'utf8');
+  const storeSrc = readFileSync(new URL('../src/state/store.js', import.meta.url), 'utf8');
+  const fpSrc = readFileSync(new URL('../src/floorplan/floorplanStudioController.js', import.meta.url), 'utf8');
+  const s1Src = readFileSync(new URL('../src/ui/stages/renderStage01To05.js', import.meta.url), 'utf8');
+  const wsSrc = readFileSync(new URL('../src/ui/workspaceController.js', import.meta.url), 'utf8');
+
+  assert.ok(svcSrc.includes('abortableJsonRequest'));
+  assert.ok(svcSrc.includes("bundleMode = 'delta'"));
+  assert.ok(storeSrc.includes('mergeCadFabricDeltaPatch(patch)'));
+  assert.ok(fpSrc.includes('computeCorridorClearanceMm'));
+  assert.ok(fpSrc.includes('data-s4-pip-header'));
+  assert.ok(fpSrc.includes('_schedulePip3DSync'));
+  assert.ok(s1Src.includes('track-toggle-3d-massing'));
+  assert.ok(wsSrc.includes('isStage1Massing3D'));
+});

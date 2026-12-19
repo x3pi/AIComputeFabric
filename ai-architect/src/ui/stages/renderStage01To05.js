@@ -373,7 +373,8 @@ export function renderStage01(state, _budget, options = {}) {
           }
           ${
             conceptPhase === 'exterior'
-              ? `<button type="button" class="s1-cinema-ghost-btn" data-chat-action="track-switch-interior">Tư vấn Nội thất →</button>`
+              ? `<button type="button" class="s1-cinema-ghost-btn ${track.preview3dMassing ? 'is-active' : ''}" data-chat-action="track-toggle-3d-massing">${track.preview3dMassing ? '📷 Ảnh ý tưởng' : '🧊 Khối 3D nhanh'}</button>
+                 <button type="button" class="s1-cinema-ghost-btn" data-chat-action="track-switch-interior">Tư vấn Nội thất →</button>`
               : `<button type="button" class="s1-cinema-ghost-btn" data-chat-action="track-switch-exterior">← Chỉnh Ngoại thất</button>`
           }
           <button type="button" class="s1-cinema-ghost-btn" data-chat-action="track-open-2d">Bản vẽ 2D &amp; Mặt cắt</button>

@@ -184,6 +184,20 @@ function libraryThumbSvg(category, variantId) {
   return `<svg viewBox="0 0 40 28"><rect x="7" y="10" width="26" height="8" rx="1" fill="rgba(229,198,146,0.15)" stroke="#E5C692" stroke-width="1.4"/><line x1="7" y1="10" x2="33" y2="18" stroke="currentColor" stroke-width="0.9" opacity="0.65"/></svg>`;
 }
 
+function computeCorridorClearanceMm(floor) {
+  if (!floor || !Array.isArray(floor.rooms)) return null;
+  const corridors = floor.rooms.filter((r) => r && r.kind === 'corridor');
+  if (corridors.length === 0) return null;
+  let minDimM = Infinity;
+  for (const c of corridors) {
+    const w = Number(c.w) || 0;
+    const h = Number(c.h) || 0;
+    const pass = Math.min(w, h);
+    if (pass > 0 && pass < minDimM) minDimM = pass;
+  }
+  return Number.isFinite(minDimM) ? Math.round(minDimM * 1000) : null;
+}
+
 export class Stage4FloorplanStudioController {
   constructor(mountEl, { store, onSequenceComplete, onConfirmToStage5, onRequestAddFloor, onSpeedChange, onSkipSequence } = {}) {
     this.mountEl = mountEl;
@@ -200,6 +214,10 @@ export class Stage4FloorplanStudioController {
     this.layersPanelOpen = false;
     this.isFullscreen = false;
     this.panMode = false;
+    this.pip3dEnabled = typeof window !== 'undefined' ? window.innerWidth >= 900 : false;
+    this.pip3dCollapsed = false;
+    this._pipSyncRaf = null;
+    this._pipPendingFp = null;
 
     // 2D Viewport transform (pan & zoom)
     this.zoom = 1;
@@ -331,6 +349,7 @@ export class Stage4FloorplanStudioController {
             }
           }
         } catch (err) {
+          if (err?.name === 'AbortError' || err?.isAborted) return;
           this.showWarning(`Đồng bộ 2D AI Architect: ${err?.message || 'Lỗi đồng bộ'}`);
         }
       }, 450);
@@ -381,6 +400,18 @@ export class Stage4FloorplanStudioController {
 
           <!-- 3D Isometric Three.js Viewport (Shared Data Model — Zero backdrop-filter over WebGL) -->
           <div class="s4-3d-layer" data-s4-3d-layer hidden></div>
+
+          <!-- Live 3D PiP Controls (when 2D mode is active) -->
+          <div class="s4-pip-header" data-s4-pip-header hidden>
+            <span class="s4-pip-title">3D Live</span>
+            <span class="s4-pip-actions">
+              <button type="button" class="s4-pip-btn" data-s4-view-mode="3d" title="Mở rộng toàn màn hình 3D">⤢</button>
+              <button type="button" class="s4-pip-btn" data-s4-pip-collapse title="Thu gọn cửa sổ 3D PiP">—</button>
+            </span>
+          </div>
+          <button type="button" class="s4-pip-restore-btn" data-s4-pip-restore hidden title="Hiện cửa sổ 3D Live góc phải">
+            3D Live ◳
+          </button>
 
           <!-- Crisp Screen-Projected 3D Room Labels & Overview Floor Level Badges -->
           <div class="s4-3d-labels-layer" data-s4-3d-labels hidden></div>
@@ -452,6 +483,8 @@ export class Stage4FloorplanStudioController {
     this.svgLayerEl = this.mountEl.querySelector('[data-s4-2d-layer]');
     this.svgEl = this.mountEl.querySelector('[data-s4-svg]');
     this.isoLayerEl = this.mountEl.querySelector('[data-s4-3d-layer]');
+    this.pipHeaderEl = this.mountEl.querySelector('[data-s4-pip-header]');
+    this.pipRestoreBtnEl = this.mountEl.querySelector('[data-s4-pip-restore]');
     this.labels3DEl = this.mountEl.querySelector('[data-s4-3d-labels]');
     this.sheetLayerEl = this.mountEl.querySelector('[data-s4-sheet-layer]');
     this.overviewBarEl = this.mountEl.querySelector('[data-s4-overview-bar]');
@@ -1111,9 +1144,15 @@ export class Stage4FloorplanStudioController {
     const isOverview = fp.displayScope === 'overview';
     const isSheet = isOverview && (fp.overviewMode || 'sheet') === 'sheet';
     const is3D = isOverview ? !isSheet : fp.viewMode === '3d';
+    const showPip3D = !is3D && !isSheet && !isOverview && this.pip3dEnabled && !this.pip3dCollapsed;
 
     this.svgLayerEl.hidden = is3D || isSheet;
-    this.isoLayerEl.hidden = !is3D;
+    this.isoLayerEl.hidden = !(is3D || showPip3D);
+    this.isoLayerEl.classList.toggle('is-pip', showPip3D);
+    if (this.pipHeaderEl) this.pipHeaderEl.hidden = !showPip3D;
+    if (this.pipRestoreBtnEl) {
+      this.pipRestoreBtnEl.hidden = is3D || isSheet || isOverview || !this.pip3dEnabled || !this.pip3dCollapsed;
+    }
     if (this.labels3DEl) this.labels3DEl.hidden = !is3D;
     if (this.sheetLayerEl) this.sheetLayerEl.hidden = !isSheet;
     if (this.overviewBarEl) this.overviewBarEl.hidden = !isOverview;
@@ -1159,7 +1198,27 @@ export class Stage4FloorplanStudioController {
       });
     } else {
       this.renderSvg2D();
+      if (showPip3D) {
+        this.ensureIsoEngine();
+        window.requestAnimationFrame(() => {
+          if (this.destroyed) return;
+          this.isoEngine?.resize();
+          this.isoEngine?.syncFromFloorplan(fp, { floorTransitionDir: 0 });
+        });
+      }
     }
+  }
+
+  _schedulePip3DSync(fp) {
+    if (this.destroyed || !this.pip3dEnabled || this.pip3dCollapsed || fp?.viewMode === '3d') return;
+    this._pipPendingFp = fp;
+    if (this._pipSyncRaf) return;
+    this._pipSyncRaf = window.requestAnimationFrame(() => {
+      this._pipSyncRaf = null;
+      if (this.destroyed || !this._pipPendingFp || !this.isoEngine) return;
+      this.isoEngine.syncFromFloorplan(this._pipPendingFp, { floorTransitionDir: 0 });
+      this._pipPendingFp = null;
+    });
   }
 
   renderOverviewBar(fp) {
@@ -1318,12 +1377,19 @@ export class Stage4FloorplanStudioController {
     const m = computeFloorplanMetrics(fp);
     const isOverview = fp.displayScope === 'overview';
     if (this.metricsEl) {
+      const activeFl = fp.floors.find((f) => f.floorNumber === fp.activeFloor) || fp.floors[0];
+      const corrMm = computeCorridorClearanceMm(activeFl);
+      const corrChip =
+        corrMm != null
+          ? `<span class="s4-metric-chip ${corrMm >= 850 ? 'is-ok' : 'is-warn'}" title="Chuẩn thông thủy hành lang ≥ 850mm"><strong>Hành lang</strong> ${corrMm}mm ${corrMm >= 850 ? '✓' : '⚠'}</span>`
+          : '';
       this.metricsEl.innerHTML = `
         <span class="s4-metric-chip"><strong>${isOverview ? 'Tổng thể' : `Tầng ${m.activeFloorNumber}`}</strong> ${isOverview ? `${fp.floors.length} tầng` : `${m.activeFloorArea} m²`}</span>
         <span class="s4-metric-chip"><strong>Khu đất</strong> ${fp.buildingWidth.toFixed(1)}×${fp.buildingLength.toFixed(1)}m</span>
         <span class="s4-metric-chip"><strong>Tổng sàn</strong> ${m.totalGFA} m²</span>
         <span class="s4-metric-chip"><strong>Tường</strong> ${m.wallLengthM} m</span>
         <span class="s4-metric-chip"><strong>Cửa</strong> ${m.doorCount + m.windowCount}</span>
+        ${corrChip}
       `;
     }
 
@@ -2774,6 +2840,18 @@ export class Stage4FloorplanStudioController {
         return;
       }
 
+      if (target.closest('[data-s4-pip-collapse]')) {
+        this.pip3dCollapsed = true;
+        this.renderAll();
+        return;
+      }
+      if (target.closest('[data-s4-pip-restore]')) {
+        this.pip3dEnabled = true;
+        this.pip3dCollapsed = false;
+        this.renderAll();
+        return;
+      }
+
       // 2D / 3D Mode Switch
       const viewModeBtn = target.closest('[data-s4-view-mode]');
       if (viewModeBtn) {
@@ -3470,6 +3548,7 @@ export class Stage4FloorplanStudioController {
           this.liveGuides = { snapDot: { x: snap.x, y: snap.y } };
           this.renderSvg2D();
           this.renderContextBar();
+          this._schedulePip3DSync(fp);
         }
         return;
       }
@@ -3486,6 +3565,7 @@ export class Stage4FloorplanStudioController {
         this.liveGuides = { wallDistances: { item, ...distInfo } };
         this.renderSvg2D();
         this.renderContextBar();
+        this._schedulePip3DSync(fp);
         return;
       }
 
@@ -3525,6 +3605,7 @@ export class Stage4FloorplanStudioController {
         }
         this.dragState.didMutate = true;
         this.renderSvg2D();
+        this._schedulePip3DSync(fp);
         return;
       }
 
