@@ -1045,6 +1045,19 @@ def autofix_handover_blockers(
             except Exception:
                 pass
 
+    # 1b. Auto-repair any S1..S8 architectural sanity conflicts before auditing handover
+    try:
+        from . import design_sanity_auditor
+        cur_spec, cur_spath = E.load_spec(pdir, rev)
+        ds_fix = design_sanity_auditor.audit_design_sanity(cur_spec, auto_repair=True)
+        if ds_fix.get("repairedRooms"):
+            cur_spec = E.propagate_spec(cur_spec)
+            with open(cur_spath, "w", encoding="utf-8") as sf:
+                json.dump(cur_spec, sf, ensure_ascii=False, indent=2)
+            mbp.sync_contract_to_openbim_spec(pdir, rev, contract_path=cpath, rebuild_bim=True)
+    except Exception:
+        pass
+
     # 2. Slim scene.blend if bloated & backfill 2D<->3D geometric parity if missing
     sov_dir = os.path.join(rdir, "sovereign_studio")
     blend_path = os.path.join(sov_dir, "scene.blend")

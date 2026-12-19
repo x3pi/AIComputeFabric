@@ -677,13 +677,22 @@ def build_bim_core(ctx: dict) -> dict[str, Any]:
         p0_raw, p1_raw = pipe["p0"], pipe["p1"]
         p0 = (map_x(p0_raw[0]), map_y(p0_raw[1], si if p0_raw[1] > 0 else None), map_z(p0_raw[2]))
         p1 = (map_x(p1_raw[0]), map_y(p1_raw[1], si if p1_raw[1] > 0 else None), map_z(p1_raw[2]))
-        if skip_legacy_frame and max(p0[1], p1[1]) > 0.05:
+        is_ug_pipe = max(p0[1], p1[1]) <= 0.05
+        is_roof_pipe = min(p0[1], p1[1]) >= roof_deck_y - 0.18
+        is_vert_stack = math.hypot(p1[0] - p0[0], p1[2] - p0[2]) < 0.06 and any(
+            k in str(pipe.get("system") or "").upper() for k in ("MAIN", "STACK", "RISER")
+        )
+        # Never dangle horizontal ceiling/floor branch pipes visibly inside finished ArchViz rooms;
+        # emit only buried underground runs, vertical shaft stacks, and rooftop equipment tie-ins for Section A-A!
+        if skip_legacy_frame and not is_ug_pipe:
+            continue
+        if not (is_ug_pipe or is_roof_pipe or is_vert_stack):
             continue
         # Keep roof tank/pipes sitting cleanly behind front facade
         if p0[1] >= roof_deck_y - 0.15 or p1[1] >= roof_deck_y - 0.15:
             p0 = (p0[0], p0[1] if p0[1] < roof_deck_y else roof_deck_y + (p0[1] - roof_deck_y), min(p0[2], mp["f3_zstep"] - 0.45))
             p1 = (p1[0], p1[1] if p1[1] < roof_deck_y else roof_deck_y + (p1[1] - roof_deck_y), min(p1[2], mp["f3_zstep"] - 0.45))
-        add_pipe_segment(col, f"BIM_Pipe_{p_i}_{pipe.get('system','MEP')}", p0, p1, float(pipe.get("radius_m") or 0.025), _pipe_mat(pipe.get("system") or ""))
+        add_pipe_segment(col, f"BIM_Pipe_{p_i}_{pipe.get('system','MEP')}", p0, p1, float(pipe.get("radius_m") or 0.020), _pipe_mat(pipe.get("system") or ""))
         added += 1
 
     for eq_i, eq in enumerate(bim.get("mep_equipment") or []):

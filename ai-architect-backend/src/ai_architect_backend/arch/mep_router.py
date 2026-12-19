@@ -40,6 +40,77 @@ def _column_obstacle_cells(spec: dict, storey_id: str, clearance_mm: int = 80) -
     return blocked
 
 
+def _concealed_routing_preferred_cells(spec: dict, storey_id: str, wall_band_mm: int = 360) -> set[tuple[int, int]]:
+    """Grid cells near walls, wet rooms, technical shafts, and corridors where concealed pipes/conduits should run,
+    strictly excluding actual wall masonry footprints (+60mm pipe-radius clearance) so horizontal runs never scrape walls."""
+    pref: set[tuple[int, int]] = set()
+    wall_body_cells: set[tuple[int, int]] = set()
+    band_g = max(1, int(round(wall_band_mm / GRID_MM)))
+    for w in spec.get("walls") or []:
+        if w.get("storey_id") != storey_id:
+            continue
+        x1, y1 = float(w["start_mm"][0]), float(w["start_mm"][1])
+        x2, y2 = float(w["end_mm"][0]), float(w["end_mm"][1])
+        half_t = float(w.get("thickness_mm") or 200.0) * 0.5 + 60.0
+        gx0, gx1 = _to_grid(min(x1, x2)) - band_g, _to_grid(max(x1, x2)) + band_g
+        gy0, gy1 = _to_grid(min(y1, y2)) - band_g, _to_grid(max(y1, y2)) + band_g
+        if abs(x2 - x1) >= abs(y2 - y1):
+            yc = 0.5 * (y1 + y2)
+            gy_c = _to_grid(yc)
+            x_lo, x_hi = min(x1, x2) - 40.0, max(x1, x2) + 40.0
+            for gx in range(gx0, gx1 + 1):
+                xw = _from_grid(gx)
+                for gy in range(gy_c - band_g, gy_c + band_g + 1):
+                    yw = _from_grid(gy)
+                    if x_lo <= xw <= x_hi and abs(yw - yc) <= half_t:
+                        wall_body_cells.add((gx, gy))
+                    else:
+                        pref.add((gx, gy))
+        else:
+            xc = 0.5 * (x1 + x2)
+            gx_c = _to_grid(xc)
+            y_lo, y_hi = min(y1, y2) - 40.0, max(y1, y2) + 40.0
+            for gx in range(gx_c - band_g, gx_c + band_g + 1):
+                xw = _from_grid(gx)
+                for gy in range(gy0, gy1 + 1):
+                    yw = _from_grid(gy)
+                    if y_lo <= yw <= y_hi and abs(xw - xc) <= half_t:
+                        wall_body_cells.add((gx, gy))
+                    else:
+                        pref.add((gx, gy))
+
+    for sp in spec.get("spaces") or []:
+        if sp.get("storey_id") != storey_id or not sp.get("rect_mm"):
+            continue
+        rx, ry, rw, rd = [float(v) for v in sp["rect_mm"][:4]]
+        spk = str(sp.get("kind") or "").lower()
+        if any(k in spk for k in ("wc", "bathroom", "corridor", "stair_hall", "hall", "laundry")):
+            for gx in range(_to_grid(rx + 60.0), _to_grid(rx + rw - 60.0) + 1):
+                for gy in range(_to_grid(ry + 60.0), _to_grid(ry + rd - 60.0) + 1):
+                    pref.add((gx, gy))
+        else:
+            # Perimeter strip inside habitable rooms (100..360mm clear of inner wall face)
+            gx_lo, gx_hi = _to_grid(rx + 80.0), _to_grid(rx + rw - 80.0)
+            gy_lo, gy_hi = _to_grid(ry + 80.0), _to_grid(ry + rd - 80.0)
+            for gx in range(gx_lo, gx_hi + 1):
+                for off in range(band_g):
+                    pref.add((gx, gy_lo + off))
+                    pref.add((gx, gy_hi - off))
+            for gy in range(gy_lo, gy_hi + 1):
+                for off in range(band_g):
+                    pref.add((gx_lo + off, gy))
+                    pref.add((gx_hi - off, gy))
+
+    for sh in spec.get("mep_shafts") or []:
+        sr = sh.get("rect_mm")
+        if sr and len(sr) >= 4:
+            for gx in range(_to_grid(sr[0]) - 2, _to_grid(sr[0] + sr[2]) + 3):
+                for gy in range(_to_grid(sr[1]) - 2, _to_grid(sr[1] + sr[3]) + 3):
+                    pref.add((gx, gy))
+    pref.difference_update(wall_body_cells)
+    return pref
+
+
 def _astar_2d_rectilinear(
     start_xy: tuple[float, float],
     goal_xy: tuple[float, float],
@@ -47,8 +118,9 @@ def _astar_2d_rectilinear(
     max_gx: int,
     max_gy: int,
     turn_penalty: int = 4,
+    preferred: set[tuple[int, int]] | None = None,
 ) -> list[tuple[int, int]]:
-    """Rectilinear A* with bend penalty -> simplified list of `(x_mm, y_mm)` waypoints."""
+    """Rectilinear A* with bend penalty & wall/corridor preference -> simplified list of `(x_mm, y_mm)` waypoints."""
     sx, sy = _to_grid(start_xy[0]), _to_grid(start_xy[1])
     gx, gy = _to_grid(goal_xy[0]), _to_grid(goal_xy[1])
     if (sx, sy) == (gx, gy):
@@ -61,7 +133,7 @@ def _astar_2d_rectilinear(
     parent = {}
 
     goal_state = None
-    max_iters = 25000
+    max_iters = 30000
     iters = 0
     while pq and iters < max_iters:
         iters += 1
@@ -76,7 +148,8 @@ def _astar_2d_rectilinear(
             nx, ny = cx + dx, cy + dy
             if nx < 0 or ny < 0 or nx > max_gx or ny > max_gy or (nx, ny) in obs:
                 continue
-            step_cost = 1 + (turn_penalty if (cdir != -1 and cdir != d_idx) else 0)
+            base_step = 1 if (preferred is None or (nx, ny) in preferred) else 3
+            step_cost = base_step + (turn_penalty if (cdir != -1 and cdir != d_idx) else 0)
             ng = g_cost + step_cost
             nstate = (nx, ny, d_idx)
             if ng < best_g.get(nstate, 10**9):
@@ -116,13 +189,14 @@ def _exact_ortho_2d_path(
     max_gx: int,
     max_gy: int,
     turn_penalty: int = 4,
+    preferred: set[tuple[int, int]] | None = None,
 ) -> list[tuple[float, float]]:
     """Run rectilinear A* and bridge exact float start/goal coordinates orthogonally (0.0mm snap gap)."""
     sx, sy = round(float(start_xy[0]), 1), round(float(start_xy[1]), 1)
     gx, gy = round(float(goal_xy[0]), 1), round(float(goal_xy[1]), 1)
     if math.hypot(gx - sx, gy - sy) < 2.0:
         return [(sx, sy)]
-    grid_pts = _astar_2d_rectilinear((sx, sy), (gx, gy), blocked, max_gx, max_gy, turn_penalty=turn_penalty)
+    grid_pts = _astar_2d_rectilinear((sx, sy), (gx, gy), blocked, max_gx, max_gy, turn_penalty=turn_penalty, preferred=preferred)
     raw: list[tuple[float, float]] = [(sx, sy)]
 
     def _append_ortho(tx: float, ty: float):
@@ -157,8 +231,9 @@ def _choose_1_steiner_point(
     shaft_xy: tuple[float, float],
     terminals_xy: list[tuple[float, float]],
     blocked: set[tuple[int, int]],
+    preferred: set[tuple[int, int]] | None = None,
 ) -> tuple[float, float]:
-    """Find Hanan-grid 1-Steiner branching hub minimizing total rectilinear pipe length."""
+    """Find Hanan-grid 1-Steiner branching hub minimizing total rectilinear pipe length while favoring wall/corridor zones."""
     if len(terminals_xy) <= 1:
         return shaft_xy
     xs = sorted({round(float(shaft_xy[0]), 1)} | {round(float(t[0]), 1) for t in terminals_xy})
@@ -167,11 +242,13 @@ def _choose_1_steiner_point(
     best_len = sum(abs(t[0] - shaft_xy[0]) + abs(t[1] - shaft_xy[1]) for t in terminals_xy)
     for x in xs:
         for y in ys:
-            if (_to_grid(x), _to_grid(y)) in blocked:
+            gcell = (_to_grid(x), _to_grid(y))
+            if gcell in blocked:
                 continue
             trunk = abs(x - shaft_xy[0]) + abs(y - shaft_xy[1])
             branches = sum(abs(t[0] - x) + abs(t[1] - y) for t in terminals_xy)
-            cost = 1.05 * trunk + branches
+            zone_mult = 0.94 if (preferred is not None and gcell in preferred) else 1.0
+            cost = (1.05 * trunk + branches) * zone_mult
             if cost < best_len:
                 best_len = cost
                 best_pt = (x, y)
@@ -259,7 +336,31 @@ def route_building_mep(spec: dict) -> dict:
     seg_seq = 0
     fit_seq = 0
 
-    def _add_run(sid: str, system: str, work_code: str, diam: int, p1: list, p2: list, slope_pct: float = 0.0):
+    def _infer_pipe_install_mode(sid_r: str, sys_r: str, p1_r: list, p2_r: list) -> str:
+        z_hi = max(float(p1_r[2]), float(p2_r[2]))
+        z_lo = min(float(p1_r[2]), float(p2_r[2]))
+        su = str(sys_r or "").upper()
+        is_vert = math.hypot(float(p2_r[0]) - float(p1_r[0]), float(p2_r[1]) - float(p1_r[1])) < 40.0
+        if z_hi <= 60.0:
+            return "UNDERGROUND"
+        if sid_r == roof_sid or z_lo >= z_roof_slab - 40.0:
+            return "EXPOSED_TECHNICAL_ROOF"
+        if is_vert and any(k in su for k in ("MAIN", "STACK", "RISER")):
+            return "CONCEALED_IN_SHAFT"
+        if is_vert:
+            return "CONCEALED_IN_WALL"
+        return "CONCEALED_ABOVE_CEILING"
+
+    def _add_run(
+        sid: str,
+        system: str,
+        work_code: str,
+        diam: int,
+        p1: list,
+        p2: list,
+        slope_pct: float = 0.0,
+        install_mode: str = "",
+    ):
         nonlocal seg_seq
         dx, dy, dz = p2[0] - p1[0], p2[1] - p1[1], p2[2] - p1[2]
         L_mm = math.sqrt(dx * dx + dy * dy + dz * dz)
@@ -267,6 +368,7 @@ def route_building_mep(spec: dict) -> dict:
             return
         seg_seq += 1
         rid = f"PIPE-{system}-{sid}-{seg_seq:03d}"
+        eff_mode = install_mode or _infer_pipe_install_mode(sid, system, p1, p2)
         runs.append({
             "id": rid,
             "storey_id": sid,
@@ -277,6 +379,7 @@ def route_building_mep(spec: dict) -> dict:
             "end_mm": [round(float(v), 1) for v in p2],
             "length_mm": round(L_mm, 1),
             "slope_pct": round(float(slope_pct), 2),
+            "install_mode": eff_mode,
             "status": "VERIFIED",
             "ifc_guid": deterministic_ifc_guid(pid, f"PIPE:{rid}"),
         })
@@ -727,11 +830,12 @@ def route_building_mep(spec: dict) -> dict:
         z_plenum = round(min(z_floor + 2650.0, z_floor + h_st - max_beam_h - 80.0), 1)
         z_hw_plenum = round(z_plenum - 45.0, 1)
         blocked = _column_obstacle_cells(spec, sid, clearance_mm=80)
+        preferred = _concealed_routing_preferred_cells(spec, sid)
 
         cw_ports: list[tuple[float, float, float, int, float, float]] = []
         hw_ports: list[tuple[float, float, float, int, float, float]] = []
-        soil_ports: list[tuple[float, float, int, str]] = []
-        grey_ports: list[tuple[float, float, int, str]] = []
+        soil_ports: list[tuple[float, float, float, int, str]] = []
+        grey_ports: list[tuple[float, float, float, int, str]] = []
 
         # Collect exact world-Z ports for all wet fixtures + wall-chase XY targets
         for fx in st_fxs:
@@ -747,9 +851,9 @@ def route_building_mep(spec: dict) -> dict:
                 hw_ports.append((hp[0], hp[1], hp[2], fp["hot_dn_mm"], float(h_chase[0]), float(h_chase[1])))
             dp = fp["drain_out"]
             if fp["is_soil"]:
-                soil_ports.append((dp[0], dp[1], fp["drain_dn_mm"], fp["kind"]))
+                soil_ports.append((dp[0], dp[1], float(dp[2]), fp["drain_dn_mm"], fp["kind"]))
             else:
-                grey_ports.append((dp[0], dp[1], fp["drain_dn_mm"], fp["kind"]))
+                grey_ports.append((dp[0], dp[1], float(dp[2]), fp["drain_dn_mm"], fp["kind"]))
 
         # Also wire every WC indirect electric water heater (WH-*) into both CW and HW manifolds via wall chase!
         for wh in wh_by_storey.get(sid) or []:
@@ -763,15 +867,16 @@ def route_building_mep(spec: dict) -> dict:
 
         # 4a. Cold Water 1-Steiner Rectilinear Distribution (Concealed wall-chase drop + horizontal stub!)
         if cw_ports:
-            hub_xy = _choose_1_steiner_point(cw_riser_xy, [(p[4], p[5]) for p in cw_ports], blocked)
+            hub_xy = _choose_1_steiner_point(cw_riser_xy, [(p[4], p[5]) for p in cw_ports], blocked, preferred=preferred)
             _add_fitting(sid, "CW", "TEE_TAKEOFF", [cw_riser_xy[0], cw_riser_xy[1], z_plenum])
             if math.hypot(hub_xy[0] - cw_riser_xy[0], hub_xy[1] - cw_riser_xy[1]) >= 5.0:
-                trunk_pts = _exact_ortho_2d_path(cw_riser_xy, hub_xy, blocked, max_gx, max_gy)
+                trunk_pts = _exact_ortho_2d_path(cw_riser_xy, hub_xy, blocked, max_gx, max_gy, preferred=preferred)
                 for i in range(len(trunk_pts) - 1):
                     _add_run(
                         sid, "CW", "PPR_WATER_PIPE_M", 25,
                         [trunk_pts[i][0], trunk_pts[i][1], z_plenum],
                         [trunk_pts[i + 1][0], trunk_pts[i + 1][1], z_plenum],
+                        install_mode="CONCEALED_ABOVE_CEILING",
                     )
                     if i > 0:
                         _add_fitting(sid, "CW", "ELBOW_90", [trunk_pts[i][0], trunk_pts[i][1], z_plenum])
@@ -779,33 +884,35 @@ def route_building_mep(spec: dict) -> dict:
                     _add_fitting(sid, "CW", "STEINER_MANIFOLD_TEE", [hub_xy[0], hub_xy[1], z_plenum])
 
             for tx, ty, tz_port, dn, cx, cy in cw_ports:
-                b_pts = _exact_ortho_2d_path(hub_xy, (cx, cy), blocked, max_gx, max_gy)
+                b_pts = _exact_ortho_2d_path(hub_xy, (cx, cy), blocked, max_gx, max_gy, preferred=preferred)
                 for i in range(len(b_pts) - 1):
                     _add_run(
                         sid, "CW", "PPR_WATER_PIPE_M", dn,
                         [b_pts[i][0], b_pts[i][1], z_plenum],
                         [b_pts[i + 1][0], b_pts[i + 1][1], z_plenum],
+                        install_mode="CONCEALED_ABOVE_CEILING",
                     )
                     if i > 0:
                         _add_fitting(sid, "CW", "ELBOW_90", [b_pts[i][0], b_pts[i][1], z_plenum])
                 _add_fitting(sid, "CW", "ELBOW_90_DROP", [cx, cy, z_plenum])
-                _add_run(sid, "CW", "PPR_WATER_PIPE_M", dn, [cx, cy, z_plenum], [cx, cy, tz_port])
+                _add_run(sid, "CW", "PPR_WATER_PIPE_M", dn, [cx, cy, z_plenum], [cx, cy, tz_port], install_mode="CONCEALED_IN_WALL")
                 if math.hypot(tx - cx, ty - cy) >= 5.0:
                     _add_fitting(sid, "CW", "ELBOW_90", [cx, cy, tz_port])
-                    _add_run(sid, "CW", "PPR_WATER_PIPE_M", dn, [cx, cy, tz_port], [tx, ty, tz_port])
+                    _add_run(sid, "CW", "PPR_WATER_PIPE_M", dn, [cx, cy, tz_port], [tx, ty, tz_port], install_mode="CONCEALED_IN_WALL")
                 _add_fitting(sid, "CW", "ANGLE_VALVE", [tx, ty, tz_port])
 
         # 4b. Hot Water PPR PN20 1-Steiner Distribution (Concealed wall-chase drop + horizontal stub!)
         if hw_ports:
-            hw_hub = _choose_1_steiner_point(hw_riser_xy, [(p[4], p[5]) for p in hw_ports], blocked)
+            hw_hub = _choose_1_steiner_point(hw_riser_xy, [(p[4], p[5]) for p in hw_ports], blocked, preferred=preferred)
             _add_fitting(sid, "HW", "TEE_TAKEOFF", [hw_riser_xy[0], hw_riser_xy[1], z_hw_plenum])
             if math.hypot(hw_hub[0] - hw_riser_xy[0], hw_hub[1] - hw_riser_xy[1]) >= 5.0:
-                t_pts = _exact_ortho_2d_path(hw_riser_xy, hw_hub, blocked, max_gx, max_gy)
+                t_pts = _exact_ortho_2d_path(hw_riser_xy, hw_hub, blocked, max_gx, max_gy, preferred=preferred)
                 for i in range(len(t_pts) - 1):
                     _add_run(
                         sid, "HW", "PPR_WATER_PIPE_M", 25,
                         [t_pts[i][0], t_pts[i][1], z_hw_plenum],
                         [t_pts[i + 1][0], t_pts[i + 1][1], z_hw_plenum],
+                        install_mode="CONCEALED_ABOVE_CEILING",
                     )
                     if i > 0:
                         _add_fitting(sid, "HW", "ELBOW_90", [t_pts[i][0], t_pts[i][1], z_hw_plenum])
@@ -813,20 +920,21 @@ def route_building_mep(spec: dict) -> dict:
                     _add_fitting(sid, "HW", "STEINER_MANIFOLD_TEE", [hw_hub[0], hw_hub[1], z_hw_plenum])
 
             for tx, ty, tz_port, dn, cx, cy in hw_ports:
-                b_pts = _exact_ortho_2d_path(hw_hub, (cx, cy), blocked, max_gx, max_gy)
+                b_pts = _exact_ortho_2d_path(hw_hub, (cx, cy), blocked, max_gx, max_gy, preferred=preferred)
                 for i in range(len(b_pts) - 1):
                     _add_run(
                         sid, "HW", "PPR_WATER_PIPE_M", dn,
                         [b_pts[i][0], b_pts[i][1], z_hw_plenum],
                         [b_pts[i + 1][0], b_pts[i + 1][1], z_hw_plenum],
+                        install_mode="CONCEALED_ABOVE_CEILING",
                     )
                     if i > 0:
                         _add_fitting(sid, "HW", "ELBOW_90", [b_pts[i][0], b_pts[i][1], z_hw_plenum])
                 _add_fitting(sid, "HW", "ELBOW_90_DROP", [cx, cy, z_hw_plenum])
-                _add_run(sid, "HW", "PPR_WATER_PIPE_M", dn, [cx, cy, z_hw_plenum], [cx, cy, tz_port])
+                _add_run(sid, "HW", "PPR_WATER_PIPE_M", dn, [cx, cy, z_hw_plenum], [cx, cy, tz_port], install_mode="CONCEALED_IN_WALL")
                 if math.hypot(tx - cx, ty - cy) >= 5.0:
                     _add_fitting(sid, "HW", "ELBOW_90", [cx, cy, tz_port])
-                    _add_run(sid, "HW", "PPR_WATER_PIPE_M", dn, [cx, cy, tz_port], [tx, ty, tz_port])
+                    _add_run(sid, "HW", "PPR_WATER_PIPE_M", dn, [cx, cy, tz_port], [tx, ty, tz_port], install_mode="CONCEALED_IN_WALL")
                 _add_fitting(sid, "HW", "ANGLE_VALVE", [tx, ty, tz_port])
 
         # 4c. Sloped-A* Gravity Drainage (2.0% monotonic downward slope): Soil (D110) vs Grey (D60/D90)
@@ -836,14 +944,28 @@ def route_building_mep(spec: dict) -> dict:
             ("SOIL_DRAIN", soil_stack_xy, soil_ports),
             ("GREY_DRAIN", grey_stack_xy, grey_ports),
         ):
-            for dx_pt, dy_pt, dn, pkind in dlist:
-                d_pts = _exact_ortho_2d_path((dx_pt, dy_pt), target_stack_xy, blocked, max_gx, max_gy, turn_penalty=5)
+            for dx_pt, dy_pt, dz_port, dn, pkind in dlist:
+                d_pts = _exact_ortho_2d_path((dx_pt, dy_pt), target_stack_xy, blocked, max_gx, max_gy, turn_penalty=5, preferred=preferred)
                 wcode = "PVC_DRAIN_D110_M" if dn >= 90 else "PVC_DRAIN_D60_M"
                 crossed_bh = _segment_crosses_lower_beams(d_pts, lower_sid) if lower_sid else 0.0
                 clear_drop = max(t_slab + dn + 35.0, t_slab + 50.0, (crossed_bh + dn + 30.0) if crossed_bh > 0 else 0.0)
                 z_invert_start = round(z_floor - clear_drop, 1)
+                drain_horiz_mode = "UNDERGROUND" if z_invert_start <= 60.0 else "CONCEALED_ABOVE_CEILING"
 
-                _add_run(sid, sys_drain, wcode, dn, [dx_pt, dy_pt, z_floor], [dx_pt, dy_pt, z_invert_start])
+                # Wall-mounted P-trap drain (Lavabo / Kitchen sink +450mm) drops concealed inside wall chase to slab level first!
+                if dz_port > z_floor + 5.0:
+                    _add_fitting(sid, sys_drain, "ELBOW_90_DROP", [dx_pt, dy_pt, dz_port])
+                    _add_run(
+                        sid, sys_drain, wcode, dn,
+                        [dx_pt, dy_pt, dz_port], [dx_pt, dy_pt, z_floor],
+                        install_mode="CONCEALED_IN_WALL",
+                    )
+
+                _add_run(
+                    sid, sys_drain, wcode, dn,
+                    [dx_pt, dy_pt, z_floor], [dx_pt, dy_pt, z_invert_start],
+                    install_mode="UNDERGROUND" if z_floor <= 100.0 else "CONCEALED_IN_SLAB",
+                )
                 _add_fitting(sid, sys_drain, "TRAP_SWEEP_BEND", [dx_pt, dy_pt, z_invert_start])
                 if z_floor > 100.0:
                     _add_sleeve(sid, "SLAB_SLEEVE", dn, [dx_pt, dy_pt, z_floor], f"Ống chờ xuyên sàn thoát {pkind or 'WC'} D{dn} -> Sleeve D{dn + 40}")
@@ -854,7 +976,7 @@ def route_building_mep(spec: dict) -> dict:
                     p_a, p_b = d_pts[i], d_pts[i + 1]
                     seg_xy = math.hypot(p_b[0] - p_a[0], p_b[1] - p_a[1])
                     z_next = round(z_cur - slope * seg_xy, 1)
-                    _add_run(sid, sys_drain, wcode, dn, [p_a[0], p_a[1], z_cur], [p_b[0], p_b[1], z_next], slope_pct=2.0)
+                    _add_run(sid, sys_drain, wcode, dn, [p_a[0], p_a[1], z_cur], [p_b[0], p_b[1], z_next], slope_pct=2.0, install_mode=drain_horiz_mode)
                     if seg_xy > 50.0:
                         clr_mode = "UNDER_BEAM" if crossed_bh > 0 else "UNDER_SLAB"
                         plumbing_schedule.append({

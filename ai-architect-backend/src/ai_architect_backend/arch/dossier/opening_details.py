@@ -19,6 +19,7 @@ from reportlab.lib import colors
 from ..cad_symbols_2d import draw_door_swing_pdf
 from ..drawings_2d import load_door_profiles_catalog, load_opening_design_rules
 from . import sheet_kit as _sk
+from .dossier_standard import _extract_concrete_code_and_label
 
 
 def select_opening_system_key(row: dict[str, Any], rules: dict[str, Any] | None = None) -> str:
@@ -123,8 +124,11 @@ def resolve_opening_geometry(row: dict[str, Any], spec: dict[str, Any] | None = 
     if sidelight_w > 0:
         style_parts.append("Vách fix bên")
 
+    c_code, _, c_disp = _extract_concrete_code_and_label(spec or {})
     return {
         "sys_key": sys_key,
+        "concrete_code": c_code,
+        "concrete_display": c_disp,
         "profile": prof,
         "rules": rules,
         "sdims": sdims,
@@ -708,7 +712,7 @@ def _draw_ct1_head_node(
 
     _sk.draw_linear_dim_tcvn(c, fx0, yl0 + 2.0, fx0 + fr_w_pt, yl0 + 2.0, -76.0 if sys_key != "xingfa_93_sliding" else -70.0, f"{int(fr_d)}", f_reg, font_size=4.8, clip_rect=clip, draw_ext=False)
     notes = [
-        f"1. Lanh tô BTCT M250 ({cfg['wall_thk_mm']}mm)",
+        f"1. Lanh tô BTCT {cfg.get('concrete_code', 'B25')} ({cfg['wall_thk_mm']}mm)",
         "2. Foam PU + Keo Silicone chống thấm",
         f"3. Đỉnh khung ({int(fr_d)}×{int(fr_f)}mm) + Vít nở Inox",
         f"4. Gioăng EPDM & Đầu cánh ({cfg['profile'].get('short_system', '')})",

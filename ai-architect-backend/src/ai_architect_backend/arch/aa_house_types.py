@@ -500,7 +500,8 @@ def apply_template_architecture_to_spec(spec: dict, payload: dict, house_type_id
 
     base_pal = dict(prof.get("palette") or {})
     wall_hex = (
-        (studio_mats.get("walls") or {}).get("colorHex")
+        ext.get("paintColorHex")
+        or (studio_mats.get("walls") or {}).get("colorHex")
         or wall_cfg.get("colorHex")
         or wall_cfg.get("primaryHex")
         or base_pal.get("wall_hex")
@@ -513,7 +514,8 @@ def apply_template_architecture_to_spec(spec: dict, payload: dict, house_type_id
         or "#EAE3D5"
     )
     wood_hex = (
-        (studio_mats.get("facade") or {}).get("colorHex")
+        ext.get("facadeAccentHex")
+        or (studio_mats.get("facade") or {}).get("colorHex")
         or (stone_cfg.get("colorHex") if stone_cfg.get("hasGroundStone") and not wood_cfg.get("enabled") else None)
         or wood_cfg.get("colorHex")
         or base_pal.get("wood_hex")
@@ -533,7 +535,8 @@ def apply_template_architecture_to_spec(spec: dict, payload: dict, house_type_id
         or "Mái bằng hiện đại"
     )
     roof_hex = (
-        (studio_mats.get("roof") or {}).get("colorHex")
+        ext.get("roofColorHex")
+        or (studio_mats.get("roof") or {}).get("colorHex")
         or roof_cfg.get("colorHex")
         or base_pal.get("roof_hex")
         or "#56606A"
@@ -1119,17 +1122,56 @@ def upsert_ui_design_project(
                     pf.write(_b64.b64decode(b64_s))
             except Exception:
                 pass
+        s2d = str(payload.get("section2dDataUrl") or "").strip()
+        if s2d.startswith("data:image/") and "," in s2d:
+            try:
+                import base64 as _b64
+                _, b64_sec = s2d.split(",", 1)
+                with open(os.path.join(project_dir, "inputs", "concept_2d_section_approved.png"), "wb") as sf:
+                    sf.write(_b64.b64decode(b64_sec))
+            except Exception:
+                pass
+        c3d = str(payload.get("concept3dDataUrl") or "").strip()
+        if c3d.startswith("data:image/") and "," in c3d:
+            try:
+                import base64 as _b64
+                _, b64_c3d = c3d.split(",", 1)
+                with open(os.path.join(project_dir, "inputs", "concept_3d_approved.png"), "wb") as c3f:
+                    c3f.write(_b64.b64decode(b64_c3d))
+            except Exception:
+                pass
+        if isinstance(payload.get("conceptConsultation"), dict):
+            try:
+                with open(os.path.join(project_dir, "inputs", "concept_consultation.json"), "w", encoding="utf-8") as ccf:
+                    json.dump(payload["conceptConsultation"], ccf, ensure_ascii=False, indent=2)
+            except Exception:
+                pass
     if is_new:
         PR.select(project_dir, "ai_architect")
         prof_reg = PR.get("ai_architect")
         shutil.copyfile(prof_reg.base_steps, os.path.join(project_dir, prof_reg.flow_file))
 
-    brief = str(
-        flat.get("customPrompt")
-        or flat.get("prompt")
-        or f"{program['name']} — {HOUSE_TYPE_PROFILES[hid]['label_vi']}, Đất {program['width_mm']/1000:g}×{program['depth_mm']/1000:g}m, "
-        f"{program['floors']} tầng, {program['bedrooms']} phòng ngủ, phong cách {program['style_label']}, ngân sách ~{program['target_budget_m']:g} triệu."
-    )
+    brief_parts = [
+        str(
+            flat.get("customPrompt")
+            or flat.get("prompt")
+            or f"{program['name']} — {HOUSE_TYPE_PROFILES[hid]['label_vi']}, Đất {program['width_mm']/1000:g}×{program['depth_mm']/1000:g}m, "
+            f"{program['floors']} tầng, {program['bedrooms']} phòng ngủ, phong cách {program['style_label']}, ngân sách ~{program['target_budget_m']:g} triệu."
+        )
+    ]
+    if isinstance(payload, dict):
+        cc_in = payload.get("conceptConsultation") if isinstance(payload.get("conceptConsultation"), dict) else {}
+        applied_vi = [str(x).strip() for x in (cc_in.get("lastAppliedChanges") or []) if str(x).strip()]
+        if applied_vi:
+            brief_parts.append("Tùy biến chất liệu/kiểu dáng đã chốt cùng LLM: " + "; ".join(applied_vi))
+        intr_brief = payload.get("interior") if isinstance(payload.get("interior"), dict) else {}
+        if intr_brief.get("toneLabel") or intr_brief.get("primaryMaterial"):
+            brief_parts.append(
+                f"Định hướng Nội thất: {intr_brief.get('toneLabel') or intr_brief.get('style') or ''} · "
+                f"{intr_brief.get('primaryMaterial') or intr_brief.get('materialSummary') or ''} · "
+                f"{intr_brief.get('lightingLabel') or ''}"
+            )
+    brief = "\n".join(p for p in brief_parts if p.strip())
     with open(os.path.join(project_dir, "inputs", "brief.txt"), "w", encoding="utf-8") as f:
         f.write(brief + "\n")
 
@@ -1266,6 +1308,11 @@ def upsert_ui_design_project(
     spec["standalone_showcase"] = True
     spec["context"] = {"mode": "standalone"}
     spec["target_budget_m"] = program["target_budget_m"]
+    if isinstance(payload, dict):
+        if isinstance(payload.get("interior"), dict) and payload["interior"]:
+            spec["ui_interior"] = payload["interior"]
+        if isinstance(payload.get("conceptConsultation"), dict) and payload["conceptConsultation"]:
+            spec["concept_consultation"] = payload["conceptConsultation"]
     spec = apply_template_architecture_to_spec(spec, flat, hid)
     spec = propagate_spec(spec)
 
@@ -1330,10 +1377,13 @@ def upsert_ui_design_project(
                 pass
 
     try:
-        from . import multimodal_bim_pipeline as mbp
+        from . import design_sanity_auditor, multimodal_bim_pipeline as mbp
         mbp.ensure_spatial_layout_contract(project_dir, rev)
         full_spec, _ = E.load_spec(project_dir, rev)
         full_spec = propagate_spec(full_spec)
+        ds_fix = design_sanity_auditor.audit_design_sanity(full_spec, auto_repair=True)
+        if ds_fix.get("repairedRooms"):
+            full_spec = propagate_spec(full_spec)
         if saved_refs:
             full_spec["reference_images"] = [
                 {"index": im["index"], "role": im["role"], "name": im["name"], "filename": im["filename"]}

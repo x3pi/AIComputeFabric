@@ -235,7 +235,7 @@ def compute_structural_detailing(spec: dict) -> dict:
     assump = pres.get("assumptions") or {}
     ov = (spec.get("engineering_overrides") or {}).get("structure") or {}
 
-    concrete_label = str(assump.get("concrete") or ov.get("concrete_grade") or "B25")
+    concrete_label = str(ov.get("concrete_grade") or spec.get("concrete_grade") or assump.get("concrete") or "B25")
     ccode = _concrete_code(concrete_label)
     rbt_mpa = RBT_MPA.get(ccode, 1.05)
 
@@ -284,7 +284,8 @@ def compute_structural_detailing(spec: dict) -> dict:
 
     draft_bars: list[dict[str, Any]] = []
 
-    # 1. Footing Detailing (with real rect_mm + boundary eccentricity detection)
+    # 1. Footing Detailing (with real rect_mm, foundation_type override & boundary eccentricity detection)
+    ov_ftype_raw = str(ov.get("foundation_type") or spec.get("foundation_type") or "").strip().lower()
     fdn_log_by_id = {f["id"]: f for f in (pres.get("foundations") or [])}
     ftg_groups: dict[tuple[str, int, int, int, str], dict[str, Any]] = {}
     for ftg in spec.get("footings") or []:
@@ -297,8 +298,18 @@ def compute_structural_detailing(spec: dict) -> dict:
             cm = ftg.get("center_mm") or [bw_f * 0.5, bl_f * 0.5]
             rx0, ry0 = float(cm[0]) - bw_f * 0.5, float(cm[1]) - bl_f * 0.5
         bw, bl = int(round(bw_f)), int(round(bl_f))
-        bh = int(ftg.get("thickness_mm") or (600 if ftg.get("foundation_type") == "pile_cap" else 450))
-        ftype = str(ftg.get("foundation_type") or "pad")
+        raw_ft = ov_ftype_raw or str(ftg.get("foundation_type") or "pad").lower()
+        if "pile" in raw_ft or "cọc" in raw_ft or "coc" in raw_ft:
+            ftype = "pile_cap"
+        elif "strip" in raw_ft or "băng" in raw_ft or "bang" in raw_ft:
+            ftype = "strip"
+        elif "raft" in raw_ft or "bè" in raw_ft:
+            ftype = "raft"
+        else:
+            ftype = str(ftg.get("foundation_type") or "pad")
+        bh = int(ftg.get("thickness_mm") or (600 if ftype == "pile_cap" else 450))
+        if ftype == "pile_cap" and bh < 550:
+            bh = 600
 
         col_cx, col_cy = _match_col_for_footing(ftg, rx0, ry0, bw_f, bl_f)
         dx_off = col_cx - (rx0 + bw_f * 0.5)
@@ -361,6 +372,10 @@ def compute_structural_detailing(spec: dict) -> dict:
         mark_id = f"M{idx_f}"
         for fid in grp["ids"]:
             footing_mark_by_id[fid] = mark_id
+        piles_info = grp.get("piles")
+        if grp["type"] == "pile_cap" and not piles_info:
+            n_piles = max(2, min(6, int(math.ceil(n_kn / 320.0))))
+            piles_info = {"count": n_piles, "section_mm": 250, "capacity_kn": 350, "embed_mm": 100}
         footing_details.append({
             "mark": mark_id,
             "foundation_type": grp["type"],
@@ -381,7 +396,7 @@ def compute_structural_detailing(spec: dict) -> dict:
             "bottom_mesh_y": mesh_y["notation"],
             "top_mesh": top_mesh["notation"] if top_mesh else None,
             "starter_anchorage_mm": max(int(anch_rules.get("min_anchorage_mm") or 250), lap_d_mult * 16),
-            "piles": grp.get("piles"),
+            "piles": piles_info,
         })
         nx_bars = max(4, int(math.ceil(bl / mesh_x["spacing_mm"])) + 1) * grp["count"]
         ny_bars = max(4, int(math.ceil(bw / mesh_y["spacing_mm"])) + 1) * grp["count"]
@@ -791,11 +806,31 @@ def compute_structural_detailing(spec: dict) -> dict:
             "pos_mm": [550.0, 550.0, 3100.0],
         })
 
-    # 4. Slab Detailing (2-Way Slab + WC -50mm Cranked Drop)
+    # 4. Slab Detailing (2-Way Slab + WC -50mm Cranked Drop — excludes roof slab when roof has no suspended RC slab)
+    is_steel_roof, roof_label = detect_roof_struct_mode(spec)
+    btype_low = str(
+        spec.get("house_type")
+        or (spec.get("brief") or {}).get("houseType")
+        or spec.get("typology_id")
+        or spec.get("building_type")
+        or ""
+    ).lower()
+    is_1f = len(occ_storeys) <= 1
+    if spec.get("has_rc_roof_slab") is not None:
+        has_rc_roof_slab = bool(spec.get("has_rc_roof_slab"))
+    elif any(t in btype_low for t in ("tien-che", "container", "warehouse", "industrial")) and is_steel_roof:
+        has_rc_roof_slab = False
+    elif is_1f and is_steel_roof and not spec.get("force_rc_ceiling_slab"):
+        has_rc_roof_slab = False
+    else:
+        has_rc_roof_slab = True
+
     slab_cover = int(cov_rules.get("slab_indoor") or 20)
     slab_groups: dict[int, dict[str, Any]] = {}
     for sl in spec.get("slabs") or []:
         if sl.get("elevated") is False:
+            continue
+        if not has_rc_roof_slab and str(sl.get("storey_id", "")).upper().startswith("R"):
             continue
         t_mm = int(sl.get("thickness_mm") or 120)
         rect = sl.get("rect_mm") or [0, 0, 4000, 4000]
@@ -911,7 +946,17 @@ def compute_structural_detailing(spec: dict) -> dict:
         {"mark": "GT2", "name": "Giằng tường 100", "size_mm": [100, 100], "rebar": "2Ø10", "stirrup": "Ø6a200", "count": max(1, gt2_cnt), "note": "Tường 100 cao > 2.7m"},
     ]
 
-    # 6. Septic Tank 3-Chamber RC (Bể tự hoại 3 ngăn)
+    # 6. Septic Tank 3-Chamber RC (only when building has WC rooms and uses RC septic tank)
+    mep_ov_s = (spec.get("engineering_overrides") or {}).get("mep") or {}
+    has_wc_s = False if spec.get("has_wc") is False else any(
+        sp.get("rect_mm")
+        and any(t in f"{sp.get('kind', '')} {sp.get('id', '')} {sp.get('name', '')}".lower() for t in ("wc", "bath", "toilet", "restroom", "vệ sinh"))
+        for sp in (spec.get("spaces") or [])
+        if isinstance(sp, dict)
+    )
+    ww_mode_s = str(mep_ov_s.get("wastewater_mode") or spec.get("wastewater_mode") or ("septic_rc" if has_wc_s else "none")).strip().lower()
+    has_rc_septic = has_wc_s and (ww_mode_s not in ("none", "no_wc", "municipal", "municipal_sewer", "central_wwtp", "composite", "precast", "precast_composite"))
+
     sep_rules = rules.get("septic_rc_rules") or {}
     bedrooms = int(spec.get("bedrooms") or (spec.get("brief") or {}).get("bedrooms") or 3)
     occupants = max(int(sep_rules.get("min_occupants") or 4), bedrooms * int(sep_rules.get("occupants_per_bedroom") or 2))
@@ -932,30 +977,33 @@ def compute_structural_detailing(spec: dict) -> dict:
     l1_c = int(round(int_l * float(ratios[0])))
     l2_c = int(round(int_l * float(ratios[1])))
     l3_c = max(400, int_l - l1_c - l2_c)
-    septic_rc_detail = {
-        "mark": "BPH",
-        "occupants": occupants,
-        "volume_m3": round((int_l * int_w * int_h) / 1e9, 2),
-        "volume_required_m3": vol_req,
-        "external_mm": [ext_l, ext_w, ext_h],
-        "internal_mm": [int_l, int_w, int_h],
-        "chambers_mm": [l1_c, l2_c, l3_c],
-        "wall_thk_mm": w_thk,
-        "baffle_thk_mm": baf_thk,
-        "bottom_slab_thk_mm": bot_thk,
-        "top_slab_thk_mm": top_thk,
-        "rebar_items": [
-            {"mark": "(1)", "name": "Thép đáy bể phương dọc", "spec": "Ø10a150", "dia_mm": 10, "spacing_mm": 150, "len_mm": ext_l + 200},
-            {"mark": "(2)", "name": "Thép đáy bể phương ngang", "spec": "Ø10a150", "dia_mm": 10, "spacing_mm": 150, "len_mm": ext_w + 200},
-            {"mark": "(3)", "name": "Thép nắp đan bể phương ngang", "spec": "Ø10a150", "dia_mm": 10, "spacing_mm": 150, "len_mm": ext_w - 60},
-            {"mark": "(4)", "name": "Thép nắp đan bể phương dọc", "spec": "Ø8a200", "dia_mm": 8, "spacing_mm": 200, "len_mm": ext_l - 60},
-            {"mark": "(5)", "name": "Thép dọc giằng đỉnh thành bể", "spec": "4Ø12", "dia_mm": 12, "count": 4, "len_mm": 2 * (ext_l + ext_w)},
-            {"mark": "(6)", "name": "Đai giằng đỉnh thành bể", "spec": "Ø6a200", "dia_mm": 6, "spacing_mm": 200, "len_mm": 680},
-        ],
-    }
+    septic_rc_detail = (
+        {
+            "mark": "BPH",
+            "occupants": occupants,
+            "volume_m3": round((int_l * int_w * int_h) / 1e9, 2),
+            "volume_required_m3": vol_req,
+            "external_mm": [ext_l, ext_w, ext_h],
+            "internal_mm": [int_l, int_w, int_h],
+            "chambers_mm": [l1_c, l2_c, l3_c],
+            "wall_thk_mm": w_thk,
+            "baffle_thk_mm": baf_thk,
+            "bottom_slab_thk_mm": bot_thk,
+            "top_slab_thk_mm": top_thk,
+            "rebar_items": [
+                {"mark": "(1)", "name": "Thép đáy bể phương dọc", "spec": "Ø10a150", "dia_mm": 10, "spacing_mm": 150, "len_mm": ext_l + 200},
+                {"mark": "(2)", "name": "Thép đáy bể phương ngang", "spec": "Ø10a150", "dia_mm": 10, "spacing_mm": 150, "len_mm": ext_w + 200},
+                {"mark": "(3)", "name": "Thép nắp đan bể phương ngang", "spec": "Ø10a150", "dia_mm": 10, "spacing_mm": 150, "len_mm": ext_w - 60},
+                {"mark": "(4)", "name": "Thép nắp đan bể phương dọc", "spec": "Ø8a200", "dia_mm": 8, "spacing_mm": 200, "len_mm": ext_l - 60},
+                {"mark": "(5)", "name": "Thép dọc giằng đỉnh thành bể", "spec": "4Ø12", "dia_mm": 12, "count": 4, "len_mm": 2 * (ext_l + ext_w)},
+                {"mark": "(6)", "name": "Đai giằng đỉnh thành bể", "spec": "Ø6a200", "dia_mm": 6, "spacing_mm": 200, "len_mm": 680},
+            ],
+        }
+        if has_rc_septic
+        else None
+    )
 
     # 7. Adaptive Roof Detailing (Branch A: Steel Framed Roof vs Branch B: Flat RC Roof)
-    is_steel_roof, roof_label = detect_roof_struct_mode(spec)
     roof_slabs = [sl for sl in (spec.get("slabs") or []) if str(sl.get("storey_id", "")).upper().startswith("R")]
     if roof_slabs and roof_slabs[0].get("rect_mm"):
         rf_rect = [float(v) for v in roof_slabs[0]["rect_mm"][:4]]
@@ -1025,25 +1073,39 @@ def compute_structural_detailing(spec: dict) -> dict:
     ped_vol = round(len(spec.get("footings") or []) * 0.20 * 0.30 * 0.85, 2)
     ft_vol = round(sum((ft["size_mm"][0] / 1000.0) * (ft["size_mm"][1] / 1000.0) * (ft["size_mm"][2] / 1000.0) * ft["count"] * 0.78 for ft in footing_details), 2)
     lean_ft_vol = round(sum(((ft["size_mm"][0] + 200) / 1000.0) * ((ft["size_mm"][1] + 200) / 1000.0) * 0.10 * ft["count"] for ft in footing_details), 2)
-    sl_vol = round(sum((float((s.get("rect_mm") or [0, 0, 4000, 4000])[2]) / 1000.0) * (float((s.get("rect_mm") or [0, 0, 4000, 4000])[3]) / 1000.0) * (float(s.get("thickness_mm") or 120.0) / 1000.0) for s in (spec.get("slabs") or []) if s.get("elevated") is not False), 2)
+    sl_vol = round(
+        sum(
+            (float((s.get("rect_mm") or [0, 0, 4000, 4000])[2]) / 1000.0)
+            * (float((s.get("rect_mm") or [0, 0, 4000, 4000])[3]) / 1000.0)
+            * (float(s.get("thickness_mm") or 120.0) / 1000.0)
+            for s in (spec.get("slabs") or [])
+            if s.get("elevated") is not False and (has_rc_roof_slab or not str(s.get("storey_id", "")).upper().startswith("R"))
+        ),
+        2,
+    )
     gnd_sl_vol = round(sum((float((s.get("rect_mm") or [0, 0, 4000, 4000])[2]) / 1000.0) * (float((s.get("rect_mm") or [0, 0, 4000, 4000])[3]) / 1000.0) * 0.10 for s in (spec.get("slabs") or []) if s.get("elevated") is False), 2)
-    stair_vol = round(max(1, len(spec.get("stairs") or [])) * 1.45, 2)
+    real_stairs = [s for s in (spec.get("stairs") or []) if isinstance(s, dict) and s.get("rect_mm")] if spec.get("has_stairs") is not False else []
+    stair_vol = round(len(real_stairs) * 1.45, 2)
     lt_vol = round(sum((lt["b_mm"] / 1000.0) * (lt["h_mm"] / 1000.0) * (lt["total_len_mm"] / 1000.0) * lt["total_count"] for lt in lintel_schedule) + 0.45, 2)
-    sep_vol = round(((ext_l * ext_w * (bot_thk + top_thk) / 1e9) + 0.35), 2)
+    sep_vol = round(((ext_l * ext_w * (bot_thk + top_thk) / 1e9) + 0.35), 2) if has_rc_septic else 0.0
     md_vol = round(sum(m["masonry_vol_m3"] for m in strip_wall_footings), 2)
     md_lean = round(sum(m["lean_vol_m3"] for m in strip_wall_footings), 2)
+    fdn_cat_lbl = "Đài cọc BTCT" if any(f.get("foundation_type") == "pile_cap" for f in footing_details) else "Móng BTCT"
     concrete_volume_breakdown = [
-        {"category": "Móng BTCT", "grade": concrete_label, "volume_m3": ft_vol, "note": f"{len(spec.get('footings') or [])} đài móng"},
+        {"category": fdn_cat_lbl, "grade": concrete_label, "volume_m3": ft_vol, "note": f"{len(spec.get('footings') or [])} đài móng"},
         {"category": "Cổ cột BTCT", "grade": concrete_label, "volume_m3": ped_vol, "note": "Từ đỉnh móng tới ±0.000"},
         {"category": "Đà kiềng BTCT", "grade": concrete_label, "volume_m3": dk_vol, "note": f"{len(tie_beam_details)} loại đà kiềng"},
         {"category": "Cột BTCT các tầng", "grade": concrete_label, "volume_m3": col_vol, "note": f"{len(column_details)} nhóm cột"},
-        {"category": "Dầm sàn BTCT các tầng", "grade": concrete_label, "volume_m3": bm_vol, "note": f"{len(beam_details)} nhóm dầm"},
-        {"category": "Bản sàn treo & Sàn mái", "grade": concrete_label, "volume_m3": sl_vol, "note": "Sàn tầng 2..Mái"},
-        {"category": "Cầu thang BTCT", "grade": concrete_label, "volume_m3": stair_vol, "note": "Bản thang + chiếu nghỉ"},
-        {"category": "Lanh tô - Bổ trụ - Giằng", "grade": concrete_label, "volume_m3": lt_vol, "note": f"{len(lintel_schedule)} mã LT"},
-        {"category": "Bể tự hoại BTCT", "grade": f"{concrete_label} (CT B6)", "volume_m3": sep_vol, "note": "Đáy + nắp + giằng đỉnh"},
-        {"category": "Bê tông lót móng & nền", "grade": "B10 (M150)", "volume_m3": round(lean_ft_vol + gnd_sl_vol + md_lean, 2), "note": "Lót 100mm + nền T1"},
+        {"category": "Dầm sàn / Dầm mái BTCT", "grade": concrete_label, "volume_m3": bm_vol, "note": f"{len(beam_details)} nhóm dầm"},
     ]
+    if sl_vol > 0:
+        concrete_volume_breakdown.append({"category": "Bản sàn treo & Sàn mái", "grade": concrete_label, "volume_m3": sl_vol, "note": "Sàn tầng trên"})
+    if stair_vol > 0:
+        concrete_volume_breakdown.append({"category": "Cầu thang BTCT", "grade": concrete_label, "volume_m3": stair_vol, "note": f"{len(real_stairs)} vế/nhịp thang"})
+    concrete_volume_breakdown.append({"category": "Lanh tô - Bổ trụ - Giằng", "grade": concrete_label, "volume_m3": lt_vol, "note": f"{len(lintel_schedule)} mã LT"})
+    if sep_vol > 0:
+        concrete_volume_breakdown.append({"category": "Bể tự hoại BTCT", "grade": f"{concrete_label} (CT B6)", "volume_m3": sep_vol, "note": "Đáy + nắp + giằng đỉnh"})
+    concrete_volume_breakdown.append({"category": "Bê tông lót móng & nền", "grade": "B10 (M150)", "volume_m3": round(lean_ft_vol + gnd_sl_vol + md_lean, 2), "note": "Lót 100mm + nền T1"})
     if md_vol > 0:
         concrete_volume_breakdown.append({"category": "Móng xây gạch / đá hộc", "grade": "Vữa M75", "volume_m3": md_vol, "note": f"{len(strip_wall_footings)} tuyến MĐ"})
 

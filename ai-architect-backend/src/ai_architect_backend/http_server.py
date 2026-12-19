@@ -115,8 +115,8 @@ def make_http_server(
                 length = max(0, int(raw_len))
             except ValueError:
                 raise ValueError("Invalid Content-Length header")
-            if length > 20 * 1024 * 1024:
-                raise ValueError("Request body too large (>20MB)")
+            if length > 26 * 1024 * 1024:
+                raise ValueError("Request body too large (>26MB)")
             raw = self.rfile.read(length) if length > 0 else b"{}"
             obj = json.loads(raw.decode("utf-8"))
             if not isinstance(obj, dict):

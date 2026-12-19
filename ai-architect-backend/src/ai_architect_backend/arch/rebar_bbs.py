@@ -310,8 +310,10 @@ def compute_prelim_rebar_bbs(spec: dict) -> dict:
     Strictly separate from `compute_approved_bbs(spec)` — NEVER populates `approved_rebar_schedule`
     or alters contract steel pricing (`Null != 0` remains intact).
     """
+    from .dossier.dossier_standard import derive_project_dossier_profile
     from .struct_detailing import load_structural_design_rules
 
+    prof = derive_project_dossier_profile(spec or {})
     rules = load_structural_design_rules(spec)
     cov_rules = rules.get("cover_mm_tcvn5574_table19") or {}
     stiff_rules = rules.get("masonry_stiffeners") or {}
@@ -445,8 +447,14 @@ def compute_prelim_rebar_bbs(spec: dict) -> dict:
         _add_row(f"{mk}-DƯỚI", f"Thép sàn dưới {mk}", "Sàn & Công xôn", "FLOOR", "00", [span_s + 200], bd, nb)
         _add_row(f"{mk}-MŨ", f"Thép mũ gối {mk}", "Sàn & Công xôn", "FLOOR", "21", [90, ext_mm + 200, 90], td, nt, bends_90=2)
 
-    part_walls = [w for w in (spec.get("walls") or []) if not str(w.get("storey_id", "")).upper().startswith("R")]
-    if part_walls:
+    base_sid = str(occ_storeys[0].get("id")) if occ_storeys else "F1"
+    part_walls = [
+        w for w in (spec.get("walls") or [])
+        if isinstance(w, dict)
+        and str(w.get("storey_id", "")) != base_sid
+        and not str(w.get("storey_id", "")).upper().startswith("R")
+    ]
+    if part_walls and (sdet.get("slab_details") or []):
         w200_min = int(uw200.get("min_wall_thk_mm") or 180)
         w200_len = sum(math.hypot(w["end_mm"][0] - w["start_mm"][0], w["end_mm"][1] - w["start_mm"][1]) for w in part_walls if float(w.get("thickness_mm") or 110) >= w200_min)
         w100_len = sum(math.hypot(w["end_mm"][0] - w["start_mm"][0], w["end_mm"][1] - w["start_mm"][1]) for w in part_walls if float(w.get("thickness_mm") or 110) < w200_min)
@@ -455,15 +463,17 @@ def compute_prelim_rebar_bbs(spec: dict) -> dict:
         if w100_len > 500:
             _add_row("S-GT100", "Gia cường tường 100", "Sàn & Công xôn", "FLOOR", "11", [150, min(5500, int(w100_len / max(1, len(part_walls) // 4))), 150], int(uw100.get("dia_mm") or 12), max(2, int(math.ceil(w100_len / 4000.0)) * int(uw100.get("count") or 1)), bends_90=2)
 
-    _add_row("CX-TOP", "Sàn công xôn / ban công", "Sàn & Công xôn", "FLOOR", "21", [120, 2800, 120], 10, 32, bends_90=2)
+    if prof["has_cantilever"]:
+        _add_row("CX-TOP", "Sàn công xôn / ban công", "Sàn & Công xôn", "FLOOR", "21", [120, 2800, 120], 10, 32, bends_90=2)
 
-    # 6. Stairs (`TH*`)
-    stairs = spec.get("stairs") or []
-    for idx_st, st in enumerate(stairs or [{"run_length_mm": 3600, "width_mm": 1100, "storey_id": "F1"}], start=1):
-        run_mm = int(round(float(st.get("run_length_mm") or 3600.0)))
-        w_mm = int(round(float(st.get("width_mm") or 1100.0)))
+    # 6. Stairs (`TH*` — strictly only when building actually has stairs!)
+    stairs = [s for s in (spec.get("stairs") or []) if isinstance(s, dict) and s.get("rect_mm")] if prof["has_stairs"] else []
+    for idx_st, st in enumerate(stairs, start=1):
+        sr = st.get("rect_mm") or [0, 0, 2400, 3600]
+        run_mm = int(round(float(st.get("run_length_mm") or sr[3] or 3600.0)))
+        w_mm = int(round(float(st.get("width_mm") or (float(sr[2]) * 0.48) or 1100.0)))
         _add_row(f"TH{idx_st}-CHỦ", f"Thép dọc bản thang #{idx_st}", "Cầu thang BTCT", str(st.get("storey_id") or "F1"), "26", [450, int(run_mm * 1.15), 450], 12, max(6, int(math.ceil(w_mm / 150.0)) * 2), bends_90=2)
-        _add_row(f"TH{idx_st}-CT", f"Thép cấu tạo thang #{idx_st}", "Cầu thang BTCT", str(st.get("storey_id") or "F1"), "00", [w_mm - 40], 8, max(12, int(math.ceil(run_mm / 200.0)) * 2))
+        _add_row(f"TH{idx_st}-CT", f"Thép cấu tạo thang #{idx_st}", "Cầu thang BTCT", str(st.get("storey_id") or "F1"), "00", [max(600, w_mm - 40)], 8, max(12, int(math.ceil(run_mm / 200.0)) * 2))
 
     # 7. Lintels (`LT*`) & Stiffeners (`BT*/GT*`)
     for lt in sdet.get("lintel_schedule") or []:
@@ -481,13 +491,14 @@ def compute_prelim_rebar_bbs(spec: dict) -> dict:
         sn, sd = _parse_count_dia(stf.get("rebar"), 4, 10)
         _add_row(f"{mk}-DỌC", f"{stf['name']}", "Lanh tô - Bổ trụ", "ALL", "00", [3000], sd, sn * cnt_s)
 
-    # 8. Septic Tank (`BPH*`)
-    sep = sdet.get("septic_rc_detail") or {}
-    ext_l, ext_w, _ = sep.get("external_mm") or [2600, 1500, 1600]
-    _add_row("BPH-ĐÁY1", "Đáy bể tự hoại X", "Bể tự hoại BTCT", "FOUND", "11", [100, ext_l + 160, 100], 10, max(8, int(math.ceil(ext_w / 150.0)) + 1), bends_90=2)
-    _add_row("BPH-ĐÁY2", "Đáy bể tự hoại Y", "Bể tự hoại BTCT", "FOUND", "11", [100, ext_w + 160, 100], 10, max(12, int(math.ceil(ext_l / 150.0)) + 1), bends_90=2)
-    _add_row("BPH-NẮP", "Nắp đan bể tự hoại", "Bể tự hoại BTCT", "FOUND", "00", [ext_w - 40], 10, max(10, int(math.ceil(ext_l / 150.0)) + 1))
-    _add_row("BPH-GIẰNG", "Giằng đỉnh bể tự hoại", "Bể tự hoại BTCT", "FOUND", "00", [2 * (ext_l + ext_w)], 12, 4)
+    # 8. Septic Tank (`BPH*` — strictly only when RC septic tank is active)
+    sep = sdet.get("septic_rc_detail")
+    if prof["has_rc_septic"] and isinstance(sep, dict) and sep:
+        ext_l, ext_w, _ = sep.get("external_mm") or [2600, 1500, 1600]
+        _add_row("BPH-ĐÁY1", "Đáy bể tự hoại X", "Bể tự hoại BTCT", "FOUND", "11", [100, ext_l + 160, 100], 10, max(8, int(math.ceil(ext_w / 150.0)) + 1), bends_90=2)
+        _add_row("BPH-ĐÁY2", "Đáy bể tự hoại Y", "Bể tự hoại BTCT", "FOUND", "11", [100, ext_w + 160, 100], 10, max(12, int(math.ceil(ext_l / 150.0)) + 1), bends_90=2)
+        _add_row("BPH-NẮP", "Nắp đan bể tự hoại", "Bể tự hoại BTCT", "FOUND", "00", [ext_w - 40], 10, max(10, int(math.ceil(ext_l / 150.0)) + 1))
+        _add_row("BPH-GIẰNG", "Giằng đỉnh bể tự hoại", "Bể tự hoại BTCT", "FOUND", "00", [2 * (ext_l + ext_w)], 12, 4)
 
     # 9. Roof (`MAI*`)
     rf = sdet.get("roof_struct_detail") or {}

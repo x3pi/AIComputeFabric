@@ -12,7 +12,13 @@ Automatically synthesizes:
 import math
 from typing import Any
 from .lib_store import load_catalog
-from .mep_router import _astar_2d_rectilinear, _column_obstacle_cells, _to_grid
+from .mep_router import (
+    _astar_2d_rectilinear,
+    _column_obstacle_cells,
+    _concealed_routing_preferred_cells,
+    _exact_ortho_2d_path,
+    _to_grid,
+)
 from .spec_schema import deterministic_ifc_guid
 
 
@@ -30,7 +36,7 @@ def _merge_intervals(ivs: list[tuple[float, float]]) -> list[tuple[float, float]
 
 
 def _wall_opening_spans_for_room(spec: dict, sid: str, rect_mm: list, margin_mm: float = 280.0) -> list[tuple[float, float]]:
-    """Return merged blocked intervals `[t0, t1]` along room perimeter `[0, 2*(rw+rd))` where doors/windows sit."""
+    """Return merged blocked intervals `[t0, t1]` along room perimeter `[0, 2*(rw+rd))` where doors/windows/columns sit."""
     rx, ry, rw, rd = [float(v) for v in rect_mm]
     per = 2.0 * (rw + rd)
     walls = {w["id"]: w for w in spec.get("walls") or [] if w.get("storey_id") == sid}
@@ -77,17 +83,45 @@ def _wall_opening_spans_for_room(spec: dict, sid: str, rect_mm: list, margin_mm:
                 b = 2.0 * rw + rd + min(rd, (ry + rd - y_lo) + margin_mm)
                 if b > a:
                     blocked.append((a, b))
+
+    # Also block structural RC column spans along the 4 perimeter walls so concealed chases never chisel RC columns
+    col_pad = max(140.0, margin_mm * 0.55)
+    for col in spec.get("columns") or []:
+        if col.get("storey_id") != sid:
+            continue
+        cx_c, cy_c = float(col["center_mm"][0]), float(col["center_mm"][1])
+        sx_c, sy_c = float((col.get("size_mm") or [200, 300])[0]), float((col.get("size_mm") or [200, 300])[1])
+        x_lo, x_hi = cx_c - sx_c * 0.5, cx_c + sx_c * 0.5
+        y_lo, y_hi = cy_c - sy_c * 0.5, cy_c + sy_c * 0.5
+        tol_c = 180.0
+        if y_lo <= ry + tol_c and y_hi >= ry - tol_c and x_hi > rx and x_lo < rx + rw:
+            a, b = max(0.0, (x_lo - rx) - col_pad), min(rw, (x_hi - rx) + col_pad)
+            if b > a:
+                blocked.append((a, b))
+        if x_lo <= (rx + rw) + tol_c and x_hi >= (rx + rw) - tol_c and y_hi > ry and y_lo < ry + rd:
+            a, b = rw + max(0.0, (y_lo - ry) - col_pad), rw + min(rd, (y_hi - ry) + col_pad)
+            if b > a:
+                blocked.append((a, b))
+        if y_lo <= (ry + rd) + tol_c and y_hi >= (ry + rd) - tol_c and x_hi > rx and x_lo < rx + rw:
+            a, b = rw + rd + max(0.0, (rx + rw - x_hi) - col_pad), rw + rd + min(rw, (rx + rw - x_lo) + col_pad)
+            if b > a:
+                blocked.append((a, b))
+        if x_lo <= rx + tol_c and x_hi >= rx - tol_c and y_hi > ry and y_lo < ry + rd:
+            a, b = 2.0 * rw + rd + max(0.0, (ry + rd - y_hi) - col_pad), 2.0 * rw + rd + min(rd, (ry + rd - y_lo) + col_pad)
+            if b > a:
+                blocked.append((a, b))
+
     return _merge_intervals([(max(0.0, a), min(per, b)) for a, b in blocked if b > a])
 
 
 def _nudge_perimeter_point(per: float, t: float, blocked: list[tuple[float, float]]) -> float:
-    """Shift perimeter coordinate `t` outside any blocked opening span, choosing nearest clear wall point."""
+    """Shift perimeter coordinate `t` outside any blocked opening/column span, choosing nearest clear wall point."""
     t = t % per
     if not blocked or not any(a <= t <= b for a, b in blocked):
         return t
     candidates = []
     for a, b in blocked:
-        for edge in (a - 20.0, b + 20.0):
+        for edge in (a - 25.0, b + 25.0):
             cand = edge % per
             if not any(ia <= cand <= ib for ia, ib in blocked):
                 dist = min(abs(cand - t), per - abs(cand - t))
@@ -95,19 +129,68 @@ def _nudge_perimeter_point(per: float, t: float, blocked: list[tuple[float, floa
     return min(candidates, key=lambda x: x[0])[1] if candidates else t
 
 
-def _perimeter_xy(rect_mm: list, t: float) -> tuple[float, float]:
+def _perimeter_wall_mount(
+    rect_mm: list,
+    t: float,
+    *,
+    face_inset_mm: float = 15.0,
+    chase_inset_mm: float = 16.0,
+    corner_pad_mm: float = 240.0,
+) -> dict[str, Any]:
+    """Compute exact wall-flush device position, concealed plaster-chase XY, and inward wall normal."""
     rx, ry, rw, rd = [float(v) for v in rect_mm]
     per = 2.0 * (rw + rd)
     t = t % per
-    cx0, cx1 = rx + min(220.0, rw * 0.25), rx + rw - min(220.0, rw * 0.25)
-    cy0, cy1 = ry + min(220.0, rd * 0.25), ry + rd - min(220.0, rd * 0.25)
+    px_pad = min(corner_pad_mm, rw * 0.32)
+    py_pad = min(corner_pad_mm, rd * 0.32)
+    cx0, cx1 = rx + px_pad, rx + rw - px_pad
+    cy0, cy1 = ry + py_pad, ry + rd - py_pad
     if t < rw:
-        return max(cx0, min(cx1, rx + t)), ry + 120.0
+        ax = max(cx0, min(cx1, rx + t))
+        return {
+            "face_xy": (round(ax, 1), round(ry + face_inset_mm, 1)),
+            "chase_xy": (round(ax, 1), round(ry + chase_inset_mm, 1)),
+            "wall_normal": [0.0, 1.0],
+        }
     if t < rw + rd:
-        return rx + rw - 120.0, max(cy0, min(cy1, ry + (t - rw)))
+        ay = max(cy0, min(cy1, ry + (t - rw)))
+        return {
+            "face_xy": (round(rx + rw - face_inset_mm, 1), round(ay, 1)),
+            "chase_xy": (round(rx + rw - chase_inset_mm, 1), round(ay, 1)),
+            "wall_normal": [-1.0, 0.0],
+        }
     if t < 2.0 * rw + rd:
-        return max(cx0, min(cx1, rx + rw - (t - rw - rd))), ry + rd - 120.0
-    return rx + 120.0, max(cy0, min(cy1, ry + rd - (t - 2.0 * rw - rd)))
+        ax = max(cx0, min(cx1, rx + rw - (t - rw - rd)))
+        return {
+            "face_xy": (round(ax, 1), round(ry + rd - face_inset_mm, 1)),
+            "chase_xy": (round(ax, 1), round(ry + rd - chase_inset_mm, 1)),
+            "wall_normal": [0.0, -1.0],
+        }
+    ay = max(cy0, min(cy1, ry + rd - (t - 2.0 * rw - rd)))
+    return {
+        "face_xy": (round(rx + face_inset_mm, 1), round(ay, 1)),
+        "chase_xy": (round(rx + chase_inset_mm, 1), round(ay, 1)),
+        "wall_normal": [1.0, 0.0],
+    }
+
+
+def _nearest_wall_t(rect_mm: list, px: float, py: float) -> float:
+    """Project an interior point `(px, py)` onto the closest perimeter coordinate `t` of `rect_mm`."""
+    rx, ry, rw, rd = [float(v) for v in rect_mm]
+    cx = max(rx, min(rx + rw, float(px)))
+    cy = max(ry, min(ry + rd, float(py)))
+    cands = [
+        (abs(py - ry), cx - rx),
+        (abs((rx + rw) - px), rw + (cy - ry)),
+        (abs((ry + rd) - py), rw + rd + ((rx + rw) - cx)),
+        (abs(px - rx), 2.0 * rw + rd + ((ry + rd) - cy)),
+    ]
+    return min(cands, key=lambda it: it[0])[1]
+
+
+def _perimeter_xy(rect_mm: list, t: float) -> tuple[float, float]:
+    m = _perimeter_wall_mount(rect_mm, t, face_inset_mm=15.0, chase_inset_mm=16.0)
+    return m["face_xy"]
 
 
 _CABLE_AMPACITY_A: tuple[tuple[float, float], ...] = (
@@ -271,13 +354,46 @@ def route_building_electrical(spec: dict) -> dict:
     max_gx, max_gy = _to_grid(W_mm), _to_grid(D_mm)
     storey_map = {s["id"]: s for s in storeys}
 
-    # Place vertical electrical riser >= 350mm away from wet shaft water/drain stacks (IEC/TCVN safety!)
+    # Place vertical electrical riser & panelboards flush on a dry corridor/stair-hall/living wall
+    # (>= 350mm away from wet shaft water/drain stacks & strictly outside wet WC/bathroom zones — IEC 60364 / TCVN 9206!)
     shafts = spec.get("mep_shafts") or []
     if shafts:
         sx, sy, sw, sd = [int(v) for v in shafts[0]["rect_mm"]]
-        elec_riser_xy = (min(W_mm - 300, sx + sw + 400), sy + int(0.5 * sd))
+        raw_riser_xy = (min(W_mm - 300, sx + sw + 420), sy + int(0.5 * sd))
     else:
-        elec_riser_xy = (2250, 7000)
+        raw_riser_xy = (2250, 7000)
+
+    g_sid_init = non_roof[0]["id"]
+    dry_spaces_g = [
+        sp for sp in (spec.get("spaces") or [])
+        if sp.get("storey_id") == g_sid_init
+        and sp.get("rect_mm")
+        and str(sp.get("kind") or "").lower() not in ("wc", "bathroom", "void", "courtyard", "balcony", "terrace")
+    ]
+    panel_wall_normal = [1.0, 0.0]
+    if dry_spaces_g:
+        # Prefer stair_hall / corridor first, else nearest dry habitable space
+        dry_spaces_g.sort(
+            key=lambda sp: (
+                0 if any(k in str(sp.get("kind") or "").lower() for k in ("stair", "hall", "corridor")) else 1,
+                math.hypot(
+                    (float(sp["rect_mm"][0]) + 0.5 * float(sp["rect_mm"][2])) - raw_riser_xy[0],
+                    (float(sp["rect_mm"][1]) + 0.5 * float(sp["rect_mm"][3])) - raw_riser_xy[1],
+                ),
+            )
+        )
+        host_sp_db = dry_spaces_g[0]
+        db_rect = host_sp_db["rect_mm"]
+        db_per = 2.0 * (float(db_rect[2]) + float(db_rect[3]))
+        db_blk = _wall_opening_spans_for_room(spec, g_sid_init, db_rect, margin_mm=340.0)
+        db_t = _nudge_perimeter_point(db_per, _nearest_wall_t(db_rect, raw_riser_xy[0], raw_riser_xy[1]), db_blk)
+        db_mnt = _perimeter_wall_mount(db_rect, db_t, face_inset_mm=80.0, chase_inset_mm=22.0, corner_pad_mm=340.0)
+        elec_riser_xy = (int(round(db_mnt["chase_xy"][0])), int(round(db_mnt["chase_xy"][1])))
+        panel_face_xy = db_mnt["face_xy"]
+        panel_wall_normal = db_mnt["wall_normal"]
+    else:
+        elec_riser_xy = raw_riser_xy
+        panel_face_xy = (float(elec_riser_xy[0]), float(elec_riser_xy[1]))
 
     beams_by_storey = {}
     for bm in spec.get("beams") or []:
@@ -318,7 +434,16 @@ def route_building_electrical(spec: dict) -> dict:
         })
         return devices[-1]
 
-    def _add_run(sid: str, circuit_type: str, work_code: str, spec_label: str, diam_mm: int, p1: list, p2: list):
+    def _add_run(
+        sid: str,
+        circuit_type: str,
+        work_code: str,
+        spec_label: str,
+        diam_mm: int,
+        p1: list,
+        p2: list,
+        install_mode: str = "",
+    ):
         nonlocal run_seq
         dx, dy, dz = p2[0] - p1[0], p2[1] - p1[1], p2[2] - p1[2]
         L_mm = math.sqrt(dx * dx + dy * dy + dz * dz)
@@ -328,6 +453,11 @@ def route_building_electrical(spec: dict) -> dict:
         rid = f"COND-{circuit_type}-{sid}-{run_seq:03d}"
         n_cond = 2 if circuit_type == "LIGHT" else (3 if circuit_type == "POWER" else (4 if circuit_type == "KITCHEN_3P" else 5))
         wire_mm = L_mm * n_cond + 300.0  # +300mm terminal splice slack per segment
+        is_vert = math.hypot(dx, dy) < 40.0
+        eff_mode = install_mode or (
+            "CONCEALED_IN_SHAFT" if circuit_type == "FEEDER_3P" and is_vert
+            else ("CONCEALED_IN_WALL" if is_vert else "CONCEALED_ABOVE_CEILING")
+        )
         runs.append({
             "id": rid,
             "storey_id": sid,
@@ -340,14 +470,26 @@ def route_building_electrical(spec: dict) -> dict:
             "end_mm": [round(float(v), 1) for v in p2],
             "length_mm": round(L_mm, 1),
             "wire_length_mm": round(wire_mm, 1),
+            "install_mode": eff_mode,
             "status": "VERIFIED",
             "ifc_guid": deterministic_ifc_guid(pid, f"ELRUN:{rid}"),
         })
 
-    # 1. Main Switchboard MSB-F1 + Vertical 3-Phase Feeder Trunking Riser (F1 -> Top Storey / Roof)
+    # 1. Main Switchboard MSB-F1 + Vertical Feeder Trunking Riser (F1 -> Top Storey / Roof)
+    mep_ov = (spec.get("engineering_overrides") or {}).get("mep") or {}
+    hvac_disabled = (
+        str(mep_ov.get("hvac_mode") or spec.get("hvac_mode") or "split_inverter").strip().lower()
+        in ("none", "natural_only", "disabled")
+        or spec.get("has_hvac") is False
+    )
     g_st = non_roof[0]
     g_sid = g_st["id"]
-    msb_pos = [elec_riser_xy[0], elec_riser_xy[1] + 250, 1500.0]
+    msb_offset_tangent = [round(-panel_wall_normal[1] * 380.0, 1), round(panel_wall_normal[0] * 380.0, 1)]
+    msb_pos = [
+        round(max(220.0, min(W_mm - 220.0, panel_face_xy[0] + msb_offset_tangent[0])), 1),
+        round(max(220.0, min(D_mm - 220.0, panel_face_xy[1] + msb_offset_tangent[1])), 1),
+        1500.0,
+    ]
     panels.append({
         "id": "MSB-MAIN",
         "storey_id": g_sid,
@@ -356,6 +498,8 @@ def route_building_electrical(spec: dict) -> dict:
         "feeder_cable": "Cu/XLPE/PVC 4x25 + E16 mm²",
         "work_code": "ELEC_PANEL_MSB_DB_SET",
         "pos_mm": msb_pos,
+        "wall_normal": panel_wall_normal,
+        "install_mode": "RECESSED_IN_WALL",
         "status": "VERIFIED",
         "ifc_guid": deterministic_ifc_guid(pid, "ELPNL:MSB-MAIN"),
     })
@@ -364,7 +508,8 @@ def route_building_electrical(spec: dict) -> dict:
     z_roof_top = float(top_st["elevation_mm"] + 600)
     _add_run(
         g_sid, "FEEDER_3P", "ELEC_FEEDER_3P_CABLE_M", "Máng cáp 100x50 + Cu/XLPE 4x10+E6mm²",
-        50, [elec_riser_xy[0], elec_riser_xy[1], 1500.0], [elec_riser_xy[0], elec_riser_xy[1], z_roof_top]
+        50, [elec_riser_xy[0], elec_riser_xy[1], 1500.0], [elec_riser_xy[0], elec_riser_xy[1], z_roof_top],
+        install_mode="CONCEALED_IN_SHAFT",
     )
 
     slab_above_thick = {}
@@ -388,11 +533,40 @@ def route_building_electrical(spec: dict) -> dict:
         max_bh = max([float(b["size_mm"][1]) for b in (beams_by_storey.get(sid) or [])] + [350.0])
         # Electrical conduit plenum sits strictly BELOW deepest beam soffit even with 32mm upward conduit extrusion!
         z_elec = z_fl + h_st - max_bh - 50.0
+        z_screed = z_fl + 18.0
         blocked = _column_obstacle_cells(spec, sid, clearance_mm=70)
+        preferred = _concealed_routing_preferred_cells(spec, sid)
 
         db_id = f"DB-{sid}"
         db_xy = (elec_riser_xy[0], elec_riser_xy[1])
-        db_pos = [db_xy[0], db_xy[1], z_fl + 1600.0]
+        db_face = panel_face_xy
+        db_wall_norm = panel_wall_normal
+        st_dry_sps = [
+            sp for sp in (spaces_by_storey.get(sid) or [])
+            if sp.get("rect_mm")
+            and str(sp.get("kind") or "").lower() not in ("wc", "bathroom", "void", "courtyard", "balcony", "terrace")
+        ]
+        if st_dry_sps:
+            st_dry_sps.sort(
+                key=lambda sp: (
+                    0 if any(k in str(sp.get("kind") or "").lower() for k in ("stair", "hall", "corridor")) else 1,
+                    math.hypot(
+                        (float(sp["rect_mm"][0]) + 0.5 * float(sp["rect_mm"][2])) - elec_riser_xy[0],
+                        (float(sp["rect_mm"][1]) + 0.5 * float(sp["rect_mm"][3])) - elec_riser_xy[1],
+                    ),
+                )
+            )
+            sp_db_s = st_dry_sps[0]
+            r_dbs = sp_db_s["rect_mm"]
+            per_dbs = 2.0 * (float(r_dbs[2]) + float(r_dbs[3]))
+            blk_dbs = _wall_opening_spans_for_room(spec, sid, r_dbs, margin_mm=320.0)
+            t_dbs = _nudge_perimeter_point(per_dbs, _nearest_wall_t(r_dbs, elec_riser_xy[0], elec_riser_xy[1]), blk_dbs)
+            m_dbs = _perimeter_wall_mount(r_dbs, t_dbs, face_inset_mm=72.0, chase_inset_mm=20.0, corner_pad_mm=320.0)
+            db_xy = (int(round(m_dbs["chase_xy"][0])), int(round(m_dbs["chase_xy"][1])))
+            db_face = m_dbs["face_xy"]
+            db_wall_norm = m_dbs["wall_normal"]
+
+        db_pos = [round(float(db_face[0]), 1), round(float(db_face[1]), 1), z_fl + 1600.0]
         panels.append({
             "id": db_id,
             "storey_id": sid,
@@ -401,16 +575,32 @@ def route_building_electrical(spec: dict) -> dict:
             "feeder_cable": "Cu/XLPE 2x6 + E4 mm²" if sid != "F1" else "Cu/XLPE 4x10 + E6 mm²",
             "work_code": "ELEC_PANEL_MSB_DB_SET",
             "pos_mm": db_pos,
+            "wall_normal": db_wall_norm,
+            "install_mode": "RECESSED_IN_WALL",
             "status": "VERIFIED",
             "ifc_guid": deterministic_ifc_guid(pid, f"ELPNL:{db_id}"),
         })
-        # Vertical riser drop from ceiling plenum into DB
-        _add_run(sid, "FEEDER_DB", "ELEC_FEEDER_3P_CABLE_M", "Cu/XLPE 2x6+E4mm²", 32,
-                 [db_xy[0], db_xy[1], z_elec], db_pos)
+        # Tie horizontal branch from vertical riser shaft into storey DB chase + vertical concealed wall drop
+        if math.hypot(db_xy[0] - elec_riser_xy[0], db_xy[1] - elec_riser_xy[1]) >= 25.0:
+            fdr_pts = _exact_ortho_2d_path(elec_riser_xy, db_xy, blocked, max_gx, max_gy, preferred=preferred)
+            for i_f in range(len(fdr_pts) - 1):
+                _add_run(
+                    sid, "FEEDER_DB", "ELEC_FEEDER_3P_CABLE_M", "Cu/XLPE 2x6+E4mm²", 32,
+                    [fdr_pts[i_f][0], fdr_pts[i_f][1], z_elec],
+                    [fdr_pts[i_f + 1][0], fdr_pts[i_f + 1][1], z_elec],
+                    install_mode="CONCEALED_ABOVE_CEILING",
+                )
+        _add_run(
+            sid, "FEEDER_DB", "ELEC_FEEDER_3P_CABLE_M", "Cu/XLPE 2x6+E4mm²", 32,
+            [db_xy[0], db_xy[1], z_elec], [db_xy[0], db_xy[1], z_fl + 1600.0],
+            install_mode="CONCEALED_IN_WALL",
+        )
 
-        light_pts = []
-        power_pts = []
-        heavy_pts = []
+        ceiling_light_pts: list[tuple[float, float, float, str]] = []
+        switch_drops: list[tuple[float, float, float, str]] = []
+        low_socket_pts: list[tuple[float, float, float]] = []
+        high_power_pts: list[tuple[float, float, float]] = []
+        heavy_pts: list[tuple[float, float, float]] = []
         switch_grp_seq = 0
         balcony_lights_pending = []
         last_indoor_switch = None
@@ -462,7 +652,7 @@ def route_building_electrical(spec: dict) -> dict:
                     d_l["symbol"] = lum["symbol"]
                 if k in ("balcony", "terrace"):
                     balcony_lights_pending.append(d_l)
-                light_pts.append((int(round(lx)), int(round(ly)), d_l["pos_mm"][2]))
+                ceiling_light_pts.append((float(lx), float(ly), float(d_l["pos_mm"][2]), str(sp["id"])))
                 st_light_w += int(lum["watt"])
                 if k in ("balcony", "terrace", "courtyard"):
                     st_light_ext_w += int(lum["watt"])
@@ -472,39 +662,76 @@ def route_building_electrical(spec: dict) -> dict:
             blocked_per = _wall_opening_spans_for_room(spec, sid, sp["rect_mm"])
             per = 2.0 * (rw + rd)
 
-            # Wall Switch near room entry (avoid door/window leaf; switches for balcony/terrace stay indoors, so skip exterior exposed walls)
+            # Wall Switch near room entry: flush on inner wall face with concealed wall-chase drop (never floating off wall)
             if k not in ("balcony", "terrace"):
-                sw_x = rx + 250.0 if cx > W_mm * 0.5 else rx + rw - 250.0
-                sw_y = ry + rd - 200.0 if ry < 6800 else ry + 200.0
-                sw_t_approx = (rw + rd + (rx + rw - sw_x)) if ry < 6800 else (sw_x - rx)
-                if any(a <= sw_t_approx <= b for a, b in blocked_per):
-                    sw_x, sw_y = _perimeter_xy(sp["rect_mm"], _nudge_perimeter_point(per, sw_t_approx, blocked_per))
+                sw_pref_x = rx + 250.0 if cx > W_mm * 0.5 else rx + rw - 250.0
+                sw_t_approx = (rw + rd + (rx + rw - sw_pref_x)) if ry < 6800 else (sw_pref_x - rx)
+                sw_t = _nudge_perimeter_point(per, sw_t_approx, blocked_per)
+                sw_mnt = _perimeter_wall_mount(sp["rect_mm"], sw_t, face_inset_mm=15.0, chase_inset_mm=16.0)
+                sw_x, sw_y = sw_mnt["face_xy"]
+                sw_cx, sw_cy = sw_mnt["chase_xy"]
                 sw_grp = switch_grp_seq if lpts else (switch_grp_seq + 1)
                 sw_dev = _add_dev(
                     sid, sp["id"], "SWITCH", "ELEC_OUTLET_SWITCH_SET", f"Công tắc {sp['id']}",
                     [sw_x, sw_y, z_fl + 1250.0], 0,
                     controls_groups=[sw_grp] if lpts else [],
                     mounting_height_mm=1250,
+                    wall_normal=sw_mnt["wall_normal"],
+                    chase_xy_mm=[sw_cx, sw_cy],
+                    install_mode="FLUSH_IN_WALL",
                 )
                 last_indoor_switch = sw_dev
-                light_pts.append((int(round(sw_x)), int(round(sw_y)), z_fl + 1250.0))
+                switch_drops.append((sw_cx, sw_cy, z_fl + 1250.0, str(sp["id"])))
 
-            # 2b. Socket outlets: density from the rules, spread along the room perimeter avoiding doors/windows
+            # 2b. Socket outlets: flush on clear room perimeter walls avoiding doors, windows & RC columns
             btype_lc = str(spec.get("typology_id") or spec.get("building_type") or "").lower()
             outlet_z = z_fl + (1500.0 if btype_lc == "kindergarten" else 400.0)
             if sp_use == "wc" or k == "laundry":
                 t_ip = _nudge_perimeter_point(per, 2.0 * rw + 1.5 * rd, blocked_per)
-                ox, oy = _perimeter_xy(sp["rect_mm"], t_ip)
+                ip_mnt = _perimeter_wall_mount(sp["rect_mm"], t_ip, face_inset_mm=15.0, chase_inset_mm=16.0, corner_pad_mm=200.0)
+                ox, oy = ip_mnt["face_xy"]
+                ocx, ocy = ip_mnt["chase_xy"]
                 oz = z_fl + 1150.0
-                _add_dev(sid, sp["id"], "OUTLET_IP44", "ELEC_OUTLET_SWITCH_SET", "Ổ cắm chống nước IP44", [ox, oy, oz], 300, mounting_height_mm=1150)
-                power_pts.append((int(round(ox)), int(round(oy)), oz))
+                _add_dev(
+                    sid, sp["id"], "OUTLET_IP44", "ELEC_OUTLET_SWITCH_SET", "Ổ cắm chống nước IP44",
+                    [ox, oy, oz], 300,
+                    mounting_height_mm=1150,
+                    wall_normal=ip_mnt["wall_normal"],
+                    chase_xy_mm=[ocx, ocy],
+                    install_mode="FLUSH_IN_WALL",
+                )
+                high_power_pts.append((ocx, ocy, oz))
                 st_socket_w += 300
                 if sp_use == "wc":
                     wh_oz = z_fl + 2200.0
-                    wh_x, wh_y = rx + rw * 0.28, ry + rd * 0.28
-                    _add_dev(sid, sp["id"], "WATER_HEATER_WC", "ELEC_OUTLET_SWITCH_SET",
-                             "Cấp nguồn Bình nóng lạnh 2.5kW (RCBO 30mA)", [wh_x, wh_y, wh_oz], 2500, mounting_height_mm=2200)
-                    power_pts.append((int(round(wh_x)), int(round(wh_y)), wh_oz))
+                    # Match nearby WC electric water heater wall if present, else opposite clear WC wall (never mid-air!)
+                    wh_match = next(
+                        (
+                            eq for eq in (spec.get("mep_equipment") or [])
+                            if eq.get("kind") == "WATER_HEATER_WC"
+                            and eq.get("storey_id") == sid
+                            and rx - 150.0 <= float((eq.get("pos_mm") or [0, 0])[0]) <= rx + rw + 150.0
+                            and ry - 150.0 <= float((eq.get("pos_mm") or [0, 0])[1]) <= ry + rd + 150.0
+                        ),
+                        None,
+                    )
+                    if wh_match and wh_match.get("pos_mm"):
+                        t_wh0 = _nearest_wall_t(sp["rect_mm"], float(wh_match["pos_mm"][0]) + 280.0, float(wh_match["pos_mm"][1]))
+                    else:
+                        t_wh0 = rw * 0.45
+                    t_wh = _nudge_perimeter_point(per, t_wh0, blocked_per)
+                    wh_mnt = _perimeter_wall_mount(sp["rect_mm"], t_wh, face_inset_mm=18.0, chase_inset_mm=16.0, corner_pad_mm=220.0)
+                    wh_x, wh_y = wh_mnt["face_xy"]
+                    wh_cx, wh_cy = wh_mnt["chase_xy"]
+                    _add_dev(
+                        sid, sp["id"], "WATER_HEATER_WC", "ELEC_OUTLET_SWITCH_SET",
+                        "Cấp nguồn Bình nóng lạnh 2.5kW (RCBO 30mA)", [wh_x, wh_y, wh_oz], 2500,
+                        mounting_height_mm=2200,
+                        wall_normal=wh_mnt["wall_normal"],
+                        chase_xy_mm=[wh_cx, wh_cy],
+                        install_mode="FLUSH_IN_WALL",
+                    )
+                    high_power_pts.append((wh_cx, wh_cy, wh_oz))
                     st_socket_wc_w += 2800
                     st_socket_w += 2500
                 else:
@@ -514,45 +741,73 @@ def route_building_electrical(spec: dict) -> dict:
                 n_out = max(2, ds["sockets"])
                 for oi in range(n_out):
                     t = _nudge_perimeter_point(per, (oi + 0.5) * per / n_out, blocked_per)
-                    ox, oy = _perimeter_xy(sp["rect_mm"], t)
-                    _add_dev(sid, sp["id"], "OUTLET_16A", "ELEC_OUTLET_SWITCH_SET",
-                             "Ổ cắm đôi 16A an toàn trẻ em (1.5m)" if btype_lc == "kindergarten" else "Ổ cắm đôi 16A",
-                             [ox, oy, outlet_z], 350, mounting_height_mm=int(round(outlet_z - z_fl)))
-                    power_pts.append((int(round(ox)), int(round(oy)), outlet_z))
+                    out_mnt = _perimeter_wall_mount(sp["rect_mm"], t, face_inset_mm=15.0, chase_inset_mm=16.0)
+                    ox, oy = out_mnt["face_xy"]
+                    ocx, ocy = out_mnt["chase_xy"]
+                    _add_dev(
+                        sid, sp["id"], "OUTLET_16A", "ELEC_OUTLET_SWITCH_SET",
+                        "Ổ cắm đôi 16A an toàn trẻ em (1.5m)" if btype_lc == "kindergarten" else "Ổ cắm đôi 16A",
+                        [ox, oy, outlet_z], 350,
+                        mounting_height_mm=int(round(outlet_z - z_fl)),
+                        wall_normal=out_mnt["wall_normal"],
+                        chase_xy_mm=[ocx, ocy],
+                        install_mode="FLUSH_IN_WALL",
+                    )
+                    if outlet_z <= z_fl + 680.0:
+                        low_socket_pts.append((ocx, ocy, outlet_z))
+                    else:
+                        high_power_pts.append((ocx, ocy, outlet_z))
                     st_socket_w += 350
                     st_socket_gen_w += 350
 
             # 2c. Air conditioning sized from the cooling load; WC exhaust fan
-            units = ds["cooling"]["units"]
+            units = [] if hvac_disabled else ds["cooling"]["units"]
             if units:
                 fam = ds["cooling"]["family"]
                 if fam == "cassette":
-                    upts = _mep.grid_points(sp["rect_mm"], len(units), inset_frac=0.25)
+                    upts_info = [
+                        {"face_xy": pt, "chase_xy": pt, "wall_normal": [0.0, 0.0]}
+                        for pt in _mep.grid_points(sp["rect_mm"], len(units), inset_frac=0.25)
+                    ]
                     zc = z_fl + h_st - 300.0
                 else:
-                    upts = []
+                    upts_info = []
+                    ac_blk = _wall_opening_spans_for_room(spec, sid, sp["rect_mm"], margin_mm=480.0)
                     for ui in range(len(units)):
-                        t_ac = _nudge_perimeter_point(per, rw + (ui + 0.5) * rd / len(units), blocked_per)
-                        ax, ay = _perimeter_xy(sp["rect_mm"], t_ac)
-                        upts.append((ax, ay))
+                        t_ac = _nudge_perimeter_point(per, rw + (ui + 0.5) * rd / len(units), ac_blk or blocked_per)
+                        ac_mnt = _perimeter_wall_mount(
+                            sp["rect_mm"], t_ac, face_inset_mm=118.0, chase_inset_mm=18.0, corner_pad_mm=540.0
+                        )
+                        upts_info.append(ac_mnt)
                     zc = z_fl + h_st - 450.0
-                for (ux_, uy_), u in zip(upts, units):
+                for ac_m, u in zip(upts_info, units):
+                    ux_, uy_ = ac_m["face_xy"]
+                    ac_cx, ac_cy = ac_m["chase_xy"]
                     ac_w = int(round(u["kw"] * 1000.0 / float(mep_rules["cooling_calc"]["cop"])))
-                    d_ac = _add_dev(sid, sp["id"], "AC_INVERTER", u["work_code"],
-                                    f"ĐH {'âm trần cassette' if fam == 'cassette' else 'treo tường'} Inverter {u['btu'] // 1000}kBTU",
-                                    [ux_, uy_, zc], ac_w,
-                                    btu=int(u["btu"]), mounting_height_mm=int(round(zc - z_fl)))
+                    d_ac = _add_dev(
+                        sid, sp["id"], "AC_INVERTER", u["work_code"],
+                        f"ĐH {'âm trần cassette' if fam == 'cassette' else 'treo tường'} Inverter {u['btu'] // 1000}kBTU",
+                        [ux_, uy_, zc], ac_w,
+                        btu=int(u["btu"]),
+                        mounting_height_mm=int(round(zc - z_fl)),
+                        wall_normal=ac_m["wall_normal"],
+                        chase_xy_mm=[ac_cx, ac_cy],
+                        install_mode="RECESSED_CEILING" if fam == "cassette" else "WALL_MOUNTED",
+                    )
                     d_ac["capacity_kw"] = u["kw"]
                     d_ac["unit_type"] = fam
-                    power_pts.append((int(round(ux_)), int(round(uy_)), zc))
+                    high_power_pts.append((float(ac_cx), float(ac_cy), zc))
                     st_hvac_w += ac_w
                     st_ac_units.append({"space_name": sp.get("name", sp["id"]), "watt": ac_w, "btu": u["btu"]})
             if sp_use == "wc":
                 ef = mep_rules["exhaust_fan"]
                 z_ef = z_fl + h_st - max(slab_above_thick.get(sid, 120.0), 150.0) - 105.0
                 ef_pos = [rx + 350.0, ry + 350.0, z_ef]
-                _add_dev(sid, sp["id"], "EXHAUST_FAN", ef["work_code"], ef.get("label_vi", "Quạt hút WC"), ef_pos, int(ef["watt"]))
-                light_pts.append((int(round(ef_pos[0])), int(round(ef_pos[1])), ef_pos[2]))
+                _add_dev(
+                    sid, sp["id"], "EXHAUST_FAN", ef["work_code"], ef.get("label_vi", "Quạt hút WC"),
+                    ef_pos, int(ef["watt"]), install_mode="RECESSED_CEILING",
+                )
+                ceiling_light_pts.append((float(ef_pos[0]), float(ef_pos[1]), float(ef_pos[2]), str(sp["id"])))
                 st_hvac_w += int(ef["watt"])
 
         # Assign balcony/terrace lights to a dedicated switch group on the nearest indoor switch
@@ -566,84 +821,179 @@ def route_building_electrical(spec: dict) -> dict:
                     cgs.append(switch_grp_seq)
                 last_indoor_switch["controls_groups"] = cgs
 
-        # 2d. Dedicated Heavy Kitchen / Commercial Equipment Power Circuits from Fixtures
+        # 2d. Dedicated Heavy Kitchen / Counter Power Circuits projected flush onto host kitchen wall (never floating over stove!)
+        sp_map_sid = {sp["id"]: sp for sp in (spaces_by_storey.get(sid) or []) if sp.get("rect_mm")}
         for fx in fixtures_by_storey.get(sid, []):
             sku_d = cat.get(fx["sku"], {})
             px, py, pz = [float(v) for v in fx["pos_mm"]]
+            host_k_sp = sp_map_sid.get(fx.get("space_id") or "")
+            if host_k_sp is None:
+                for cand_sp in sp_map_sid.values():
+                    crx, cry, crw, crd = [float(v) for v in cand_sp["rect_mm"]]
+                    if crx - 200.0 <= px <= crx + crw + 200.0 and cry - 200.0 <= py <= cry + crd + 200.0:
+                        host_k_sp = cand_sp
+                        break
+            if host_k_sp is not None:
+                k_rect = host_k_sp["rect_mm"]
+                k_per = 2.0 * (float(k_rect[2]) + float(k_rect[3]))
+                k_blk = _wall_opening_spans_for_room(spec, sid, k_rect, margin_mm=240.0)
+                k_t = _nudge_perimeter_point(k_per, _nearest_wall_t(k_rect, px, py), k_blk)
+            else:
+                k_rect, k_t = None, 0.0
+
             if "STEAMER" in fx["sku"] or sku_d.get("heavy_power_w"):
                 pw_w = int(sku_d.get("heavy_power_w") or 6000)
-                _add_dev(sid, fx.get("space_id", ""), "POWER_32A_STEAMER", "ELEC_OUTLET_SWITCH_SET",
-                         f"Tủ cắt/Ổ công nghiệp 32A Thiết bị Bếp/Động lực ({pw_w/1000:.0f}kW)", [px, py, z_fl + 1200.0], pw_w,
-                         mounting_height_mm=1200)
-                heavy_pts.append((int(round(px)), int(round(py)), z_fl + 1200.0))
+                if k_rect is not None:
+                    km = _perimeter_wall_mount(k_rect, k_t, face_inset_mm=80.0, chase_inset_mm=18.0, corner_pad_mm=260.0)
+                    kx, ky = km["face_xy"]
+                    kcx, kcy = km["chase_xy"]
+                    knorm = km["wall_normal"]
+                else:
+                    kx, ky, kcx, kcy, knorm = px, py, px, py, [0.0, 1.0]
+                _add_dev(
+                    sid, fx.get("space_id", ""), "POWER_32A_STEAMER", "ELEC_OUTLET_SWITCH_SET",
+                    f"Tủ cắt/Ổ công nghiệp 32A Thiết bị Bếp/Động lực ({pw_w/1000:.0f}kW)", [kx, ky, z_fl + 1200.0], pw_w,
+                    mounting_height_mm=1200, wall_normal=knorm, chase_xy_mm=[kcx, kcy], install_mode="FLUSH_IN_WALL",
+                )
+                heavy_pts.append((float(kcx), float(kcy), z_fl + 1200.0))
                 st_kitchen_w += pw_w
             elif "PANTRY" in fx["sku"] or "CABINET" in fx["sku"]:
-                _add_dev(sid, fx.get("space_id", ""), "OUTLET_COUNTER_20A", "ELEC_OUTLET_SWITCH_SET",
-                         "Ổ cắm quầy Bếp/Pantry 20A (RCBO 30mA)", [px, py, z_fl + 1100.0], 2200,
-                         mounting_height_mm=1100)
-                power_pts.append((int(round(px)), int(round(py)), z_fl + 1100.0))
+                if k_rect is not None:
+                    km = _perimeter_wall_mount(k_rect, k_t, face_inset_mm=16.0, chase_inset_mm=16.0, corner_pad_mm=240.0)
+                    kx, ky = km["face_xy"]
+                    kcx, kcy = km["chase_xy"]
+                    knorm = km["wall_normal"]
+                else:
+                    kx, ky, kcx, kcy, knorm = px, py, px, py, [0.0, 1.0]
+                _add_dev(
+                    sid, fx.get("space_id", ""), "OUTLET_COUNTER_20A", "ELEC_OUTLET_SWITCH_SET",
+                    "Ổ cắm quầy Bếp/Pantry 20A (RCBO 30mA)", [kx, ky, z_fl + 1100.0], 2200,
+                    mounting_height_mm=1100, wall_normal=knorm, chase_xy_mm=[kcx, kcy], install_mode="FLUSH_IN_WALL",
+                )
+                high_power_pts.append((float(kcx), float(kcy), z_fl + 1100.0))
                 st_kitchen_w += 2200
 
-        # 2e. Route Orthogonal Ceiling Lighting Conduits (`PVC Ø20 + Cu/PVC 2x1.5`) as daisy-chained trunk
-        if light_pts:
-            # Sort lighting points front-to-back for clean contractor daisy-chain trunking; use lintel Z above door head for balcony/terrace drops
+        # 2e. Route Concealed Ceiling Lighting Conduits (`PVC Ø20`) + Separate Wall-Chase Switch Drops!
+        room_jbox_xy: dict[str, tuple[float, float]] = {}
+        if ceiling_light_pts:
             balc_spaces = {sp["id"]: sp for sp in spaces_by_storey.get(sid, []) if sp.get("kind") == "balcony"}
-            ext_light_info = {
-                (int(round(d["pos_mm"][0])), int(round(d["pos_mm"][1]))): balc_spaces[d["space_id"]]
-                for d in devices
-                if d.get("storey_id") == sid and d.get("space_id") in balc_spaces
-            }
             z_lintel = z_fl + h_st - slab_above_thick.get(sid, 120.0) - 30.0
-            light_pts_sorted = sorted(light_pts, key=lambda p: (p[1], p[0]))
-            cur_xy = db_xy
-            for lx, ly, lz in light_pts_sorted:
-                ext_sp = ext_light_info.get((lx, ly))
+            light_pts_sorted = sorted(ceiling_light_pts, key=lambda p: (p[1], p[0]))
+            cur_xy = (float(db_xy[0]), float(db_xy[1]))
+            for lx, ly, lz, lsp_id in light_pts_sorted:
+                ext_sp = balc_spaces.get(lsp_id)
                 if ext_sp and ext_sp.get("rect_mm"):
                     er = ext_sp["rect_mm"]
-                    y_step = int(min(float(D_mm) - 250.0, float(er[1]) + float(er[3]) + 300.0))
-                    pts_2d = _astar_2d_rectilinear(cur_xy, (lx, y_step), blocked, max_gx, max_gy, turn_penalty=4)
+                    y_step = float(min(float(D_mm) - 250.0, float(er[1]) + float(er[3]) + 300.0))
+                    pts_2d = _exact_ortho_2d_path(cur_xy, (lx, y_step), blocked, max_gx, max_gy, turn_penalty=4, preferred=preferred)
                     for i in range(len(pts_2d) - 1):
-                        _add_run(sid, "LIGHT", "ELEC_CONDUIT_WIRE_LIGHT_M", "PVC Ø20 + Cu/PVC 2x1.5mm²", 20,
-                                 [pts_2d[i][0], pts_2d[i][1], z_elec], [pts_2d[i + 1][0], pts_2d[i + 1][1], z_elec])
-                    _add_run(sid, "LIGHT", "ELEC_CONDUIT_WIRE_LIGHT_M", "PVC Ø20 + Cu/PVC 2x1.5mm²", 20,
-                             [lx, y_step, z_elec], [lx, y_step, z_lintel])
-                    _add_run(sid, "LIGHT", "ELEC_CONDUIT_WIRE_LIGHT_M", "PVC Ø20 + Cu/PVC 2x1.5mm²", 20,
-                             [lx, y_step, z_lintel], [lx, ly, z_lintel])
-                    if abs(z_lintel - lz) > 150.0:
-                        _add_run(sid, "LIGHT", "ELEC_CONDUIT_WIRE_LIGHT_M", "PVC Ø20 + Cu/PVC 2x1.5mm²", 20,
-                                 [lx, ly, z_lintel], [lx, ly, lz])
+                        _add_run(
+                            sid, "LIGHT", "ELEC_CONDUIT_WIRE_LIGHT_M", "PVC Ø20 + Cu/PVC 2x1.5mm²", 20,
+                            [pts_2d[i][0], pts_2d[i][1], z_elec], [pts_2d[i + 1][0], pts_2d[i + 1][1], z_elec],
+                            install_mode="CONCEALED_ABOVE_CEILING",
+                        )
+                    _add_run(
+                        sid, "LIGHT", "ELEC_CONDUIT_WIRE_LIGHT_M", "PVC Ø20 + Cu/PVC 2x1.5mm²", 20,
+                        [lx, y_step, z_elec], [lx, y_step, z_lintel], install_mode="CONCEALED_ABOVE_CEILING",
+                    )
+                    _add_run(
+                        sid, "LIGHT", "ELEC_CONDUIT_WIRE_LIGHT_M", "PVC Ø20 + Cu/PVC 2x1.5mm²", 20,
+                        [lx, y_step, z_lintel], [lx, ly, z_lintel], install_mode="CONCEALED_ABOVE_CEILING",
+                    )
+                    if abs(z_lintel - lz) > 60.0:
+                        _add_run(
+                            sid, "LIGHT", "ELEC_CONDUIT_WIRE_LIGHT_M", "PVC Ø20 + Cu/PVC 2x1.5mm²", 20,
+                            [lx, ly, z_lintel], [lx, ly, lz], install_mode="CONCEALED_ABOVE_CEILING",
+                        )
                     cur_xy = (lx, y_step)
                 else:
-                    pts_2d = _astar_2d_rectilinear(cur_xy, (lx, ly), blocked, max_gx, max_gy, turn_penalty=4)
+                    pts_2d = _exact_ortho_2d_path(cur_xy, (lx, ly), blocked, max_gx, max_gy, turn_penalty=4, preferred=preferred)
                     for i in range(len(pts_2d) - 1):
-                        _add_run(sid, "LIGHT", "ELEC_CONDUIT_WIRE_LIGHT_M", "PVC Ø20 + Cu/PVC 2x1.5mm²", 20,
-                                 [pts_2d[i][0], pts_2d[i][1], z_elec], [pts_2d[i + 1][0], pts_2d[i + 1][1], z_elec])
-                    if abs(z_elec - lz) > 150.0:
-                        _add_run(sid, "LIGHT", "ELEC_CONDUIT_WIRE_LIGHT_M", "PVC Ø20 + Cu/PVC 2x1.5mm²", 20,
-                                 [lx, ly, z_elec], [lx, ly, lz])
+                        _add_run(
+                            sid, "LIGHT", "ELEC_CONDUIT_WIRE_LIGHT_M", "PVC Ø20 + Cu/PVC 2x1.5mm²", 20,
+                            [pts_2d[i][0], pts_2d[i][1], z_elec], [pts_2d[i + 1][0], pts_2d[i + 1][1], z_elec],
+                            install_mode="CONCEALED_ABOVE_CEILING",
+                        )
+                    if abs(z_elec - lz) > 60.0:
+                        _add_run(
+                            sid, "LIGHT", "ELEC_CONDUIT_WIRE_LIGHT_M", "PVC Ø20 + Cu/PVC 2x1.5mm²", 20,
+                            [lx, ly, z_elec], [lx, ly, lz], install_mode="CONCEALED_ABOVE_CEILING",
+                        )
+                    room_jbox_xy.setdefault(lsp_id, (lx, ly))
                     cur_xy = (lx, ly)
 
-        # 2f. Route Orthogonal Power & AC Conduits (`PVC Ø25 + Cu/PVC 2x2.5+E`)
-        if power_pts:
-            power_sorted = sorted(power_pts, key=lambda p: (p[1], p[0]))
-            cur_xy = db_xy
-            for ox, oy, oz in power_sorted:
-                pts_2d = _astar_2d_rectilinear(cur_xy, (ox, oy), blocked, max_gx, max_gy, turn_penalty=4)
+        for sw_cx, sw_cy, sw_z, sw_sp_id in switch_drops:
+            src_xy = room_jbox_xy.get(sw_sp_id) or (float(db_xy[0]), float(db_xy[1]))
+            sw_pts = _exact_ortho_2d_path(src_xy, (sw_cx, sw_cy), blocked, max_gx, max_gy, turn_penalty=4, preferred=preferred)
+            for i in range(len(sw_pts) - 1):
+                _add_run(
+                    sid, "LIGHT", "ELEC_CONDUIT_WIRE_LIGHT_M", "PVC Ø20 + Cu/PVC 2x1.5mm²", 20,
+                    [sw_pts[i][0], sw_pts[i][1], z_elec], [sw_pts[i + 1][0], sw_pts[i + 1][1], z_elec],
+                    install_mode="CONCEALED_ABOVE_CEILING",
+                )
+            _add_run(
+                sid, "LIGHT", "ELEC_CONDUIT_WIRE_LIGHT_M", "PVC Ø20 + Cu/PVC 2x1.5mm²", 20,
+                [sw_cx, sw_cy, z_elec], [sw_cx, sw_cy, sw_z],
+                install_mode="CONCEALED_IN_WALL",
+            )
+
+        # 2f-1. Low Wall Sockets (`+400mm`): Concealed Floor-Screed Perimeter Conduit (`AM_SAN`) + 38cm Wall-Chase Riser (`AM_TUONG`)!
+        if low_socket_pts:
+            _add_run(
+                sid, "POWER", "ELEC_CONDUIT_WIRE_POWER_M", "PVC Ø25 + Cu/PVC 2x2.5+E1.5mm²", 25,
+                [db_xy[0], db_xy[1], z_fl + 1600.0], [db_xy[0], db_xy[1], z_screed],
+                install_mode="CONCEALED_IN_WALL",
+            )
+            low_sorted = sorted(low_socket_pts, key=lambda p: (p[1], p[0]))
+            cur_xy = (float(db_xy[0]), float(db_xy[1]))
+            for ox, oy, oz in low_sorted:
+                pts_2d = _exact_ortho_2d_path(cur_xy, (ox, oy), blocked, max_gx, max_gy, turn_penalty=5, preferred=preferred)
                 for i in range(len(pts_2d) - 1):
-                    _add_run(sid, "POWER", "ELEC_CONDUIT_WIRE_POWER_M", "PVC Ø25 + Cu/PVC 2x2.5+E1.5mm²", 25,
-                             [pts_2d[i][0], pts_2d[i][1], z_elec - 15.0], [pts_2d[i + 1][0], pts_2d[i + 1][1], z_elec - 15.0])
-                _add_run(sid, "POWER", "ELEC_CONDUIT_WIRE_POWER_M", "PVC Ø25 + Cu/PVC 2x2.5+E1.5mm²", 25,
-                         [ox, oy, z_elec - 15.0], [ox, oy, oz])
+                    _add_run(
+                        sid, "POWER", "ELEC_CONDUIT_WIRE_POWER_M", "PVC Ø25 + Cu/PVC 2x2.5+E1.5mm²", 25,
+                        [pts_2d[i][0], pts_2d[i][1], z_screed], [pts_2d[i + 1][0], pts_2d[i + 1][1], z_screed],
+                        install_mode="CONCEALED_IN_FLOOR",
+                    )
+                _add_run(
+                    sid, "POWER", "ELEC_CONDUIT_WIRE_POWER_M", "PVC Ø25 + Cu/PVC 2x2.5+E1.5mm²", 25,
+                    [ox, oy, z_screed], [ox, oy, oz],
+                    install_mode="CONCEALED_IN_WALL",
+                )
                 cur_xy = (ox, oy)
 
-        # 2g. Dedicated Heavy Steamer Feeders (`Cu/XLPE 4x10+E6`) straight from MSB/DB
+        # 2f-2. High Wall Loads (`AC_INVERTER`, `WATER_HEATER_WC`, `OUTLET_IP44`, `OUTLET_COUNTER_20A`): Ceiling Plenum + Wall-Chase Drop!
+        if high_power_pts:
+            high_sorted = sorted(high_power_pts, key=lambda p: (p[1], p[0]))
+            cur_xy = (float(db_xy[0]), float(db_xy[1]))
+            for ox, oy, oz in high_sorted:
+                pts_2d = _exact_ortho_2d_path(cur_xy, (ox, oy), blocked, max_gx, max_gy, turn_penalty=4, preferred=preferred)
+                for i in range(len(pts_2d) - 1):
+                    _add_run(
+                        sid, "POWER", "ELEC_CONDUIT_WIRE_POWER_M", "PVC Ø25 + Cu/PVC 2x2.5+E1.5mm²", 25,
+                        [pts_2d[i][0], pts_2d[i][1], z_elec - 15.0], [pts_2d[i + 1][0], pts_2d[i + 1][1], z_elec - 15.0],
+                        install_mode="CONCEALED_ABOVE_CEILING",
+                    )
+                _add_run(
+                    sid, "POWER", "ELEC_CONDUIT_WIRE_POWER_M", "PVC Ø25 + Cu/PVC 2x2.5+E1.5mm²", 25,
+                    [ox, oy, z_elec - 15.0], [ox, oy, oz],
+                    install_mode="CONCEALED_IN_WALL",
+                )
+                cur_xy = (ox, oy)
+
+        # 2g. Dedicated Heavy Steamer Feeders (`Cu/XLPE 3x6+E4`) in Ceiling Plenum + Wall-Chase Drop
         for hx, hy, hz in heavy_pts:
-            pts_2d = _astar_2d_rectilinear(db_xy, (hx, hy), blocked, max_gx, max_gy, turn_penalty=5)
+            pts_2d = _exact_ortho_2d_path((float(db_xy[0]), float(db_xy[1])), (hx, hy), blocked, max_gx, max_gy, turn_penalty=5, preferred=preferred)
             for i in range(len(pts_2d) - 1):
-                _add_run(sid, "KITCHEN_3P", "ELEC_FEEDER_3P_CABLE_M", "Cu/XLPE 3x6+E4mm² (Bếp hơi)", 32,
-                         [pts_2d[i][0], pts_2d[i][1], z_elec + 15.0], [pts_2d[i + 1][0], pts_2d[i + 1][1], z_elec + 15.0])
-            _add_run(sid, "KITCHEN_3P", "ELEC_FEEDER_3P_CABLE_M", "Cu/XLPE 3x6+E4mm² (Bếp hơi)", 32,
-                     [hx, hy, z_elec + 15.0], [hx, hy, hz])
+                _add_run(
+                    sid, "KITCHEN_3P", "ELEC_FEEDER_3P_CABLE_M", "Cu/XLPE 3x6+E4mm² (Bếp hơi)", 32,
+                    [pts_2d[i][0], pts_2d[i][1], z_elec + 15.0], [pts_2d[i + 1][0], pts_2d[i + 1][1], z_elec + 15.0],
+                    install_mode="CONCEALED_ABOVE_CEILING",
+                )
+            _add_run(
+                sid, "KITCHEN_3P", "ELEC_FEEDER_3P_CABLE_M", "Cu/XLPE 3x6+E4mm² (Bếp hơi)", 32,
+                [hx, hy, z_elec + 15.0], [hx, hy, hz],
+                install_mode="CONCEALED_IN_WALL",
+            )
 
         p_inst_kw = round((st_light_w + st_socket_w + st_hvac_w + st_kitchen_w) / 1000.0, 2)
         ed = mep_rules["electrical_distribution"]
@@ -824,7 +1174,36 @@ def route_building_electrical(spec: dict) -> dict:
     tot_inst_kw = round(sum(p["p_installed_kw"] for p in panel_loads) + float(ed["building_fixed_loads_kw"]), 2)
     tot_kd = float(ed["demand_factor_building"])
     tot_calc_kw = round(tot_inst_kw * tot_kd, 2)
-    msb = _mep.size_feeder(tot_calc_kw, mep_rules, force_3p=True)
+
+    raw_phases = mep_ov.get("elec_phases") or spec.get("elec_phases")
+    has_elev = bool(spec.get("elevators")) or any(
+        str(e.get("kind") or "").lower() in ("elevator", "lift") for e in (spec.get("interior_elements") or [])
+    )
+    if raw_phases in (1, "1", "1P", "1p"):
+        cos_ed = float(ed["cos_phi"])
+        i1_calc = round(tot_calc_kw * 1000.0 / (float(ed["voltage_1p_v"]) * cos_ed), 1)
+        need_1p = i1_calc * float(ed["design_margin"])
+        rat_1p = next((r for r in ed["breaker_ratings_a"] if r >= need_1p), ed["breaker_ratings_a"][-1])
+        btype_1p = next(t for lim, t in ed["breaker_type_by_max_a"] if rat_1p <= lim)
+        amp_1p = sorted(((float(k), float(v)) for k, v in ed["cable_cu_xlpe_ampacity_a"].items()))
+        sec_1p = next((s for s, a in amp_1p if a >= rat_1p), amp_1p[-1][0])
+        std_1p = [s_ for s_, _a in amp_1p]
+        pe_1p = f"{next((s_ for s_ in std_1p if s_ >= sec_1p / 2.0), sec_1p):g}" if sec_1p > 16 else f"{sec_1p:g}"
+        msb = {
+            "phases": 1,
+            "i_calc_a": i1_calc,
+            "breaker_a": rat_1p,
+            "breaker": f"{btype_1p} 2P-{rat_1p}A",
+            "cable": f"Cu/XLPE 2x{sec_1p:g}+E{pe_1p} mm²",
+            "parallel_runs": 1,
+        }
+    elif raw_phases in (3, "3", "3P", "3p"):
+        msb = _mep.size_feeder(tot_calc_kw, mep_rules, force_3p=True)
+    else:
+        auto_force_3p = (len(non_roof) > 1) or bool(spec.get("mixed_use")) or has_elev
+        msb = _mep.size_feeder(tot_calc_kw, mep_rules, force_3p=auto_force_3p)
+
+    supply_phases = int(msb["phases"])
     tot_i_3p_a = msb["i_calc_a"]
 
     # Explicit separation of Conduit meters vs Single-Core Conductor Wire meters (`AI-House-BIM` Section 05)
@@ -835,12 +1214,17 @@ def route_building_electrical(spec: dict) -> dict:
     wire_2p5_m = round(sum(r["wire_length_mm"] for r in runs if r["circuit_type"] == "POWER") / 1000.0, 2)
     wire_6_10_m = round(sum(r["wire_length_mm"] for r in runs if r["circuit_type"] not in ("LIGHT", "POWER")) / 1000.0, 2)
 
-    # MSB main breaker & incoming feeder from the rule tables (was a 4-step ladder capped at 160 A)
+    # MSB main breaker & incoming feeder from the rule tables
     msb_brk = msb["breaker"] + " + Chống sét SPD Type 2"
     inc_fdr = msb["cable"] + " từ trạm/công tơ Điện lực"
+    msb_name = (
+        f"Tủ Điện Tổng MSB (1P 220V - {msb['breaker_a']}A + SPD)"
+        if supply_phases == 1
+        else f"Tủ Điện Tổng MSB (3P 380/220V - {msb['breaker_a']}A + SPD)"
+    )
     for pp in panels:
         if pp["id"] == "MSB-MAIN":
-            pp.update({"breaker": msb_brk, "feeder_cable": msb["cable"]})
+            pp.update({"name": msb_name, "breaker": msb_brk, "feeder_cable": msb["cable"]})
 
     wsys = spec.get("mep_water_system") or {}
     trf_w = int(((wsys.get("transfer_pump") or {}).get("specs") or {}).get("power_w") or (370 if len(non_roof) <= 2 else 750))
@@ -865,31 +1249,51 @@ def route_building_electrical(spec: dict) -> dict:
         ],
     }
 
-    # Greedy 3-Phase Load Balancing across L1, L2, L3 (target imbalance <= 15% per TCVN 9206)
-    phase_amps = {"L1": 0.0, "L2": 0.0, "L3": 0.0}
-    for pl in sorted(panel_loads, key=lambda p: float(p.get("i_calc_1p_a") or 0.0), reverse=True):
-        # Assign individual circuits inside the panel or assign 1P panel to the lightest phase
-        for circ in pl.get("circuits") or []:
+    # Phase Load Balancing (1-Phase L1 single bus vs Greedy 3-Phase L1/L2/L3 <= 15% per TCVN 9206)
+    if supply_phases == 1:
+        tot_l1_a = 0.0
+        for pl in panel_loads:
+            for circ in pl.get("circuits") or []:
+                circ["phase"] = "L1"
+                tot_l1_a += float(circ.get("i_calc_a") or 0.0) * float(pl.get("demand_factor_kd") or 0.75)
+            pl["phase"] = "L1"
+        for circ in roof_pump_panel["circuits"]:
+            circ["phase"] = "L1"
+            tot_l1_a += float(circ.get("i_calc_a") or 0.0) * 0.8
+        phase_balance = {
+            "phases": 1,
+            "i_l1_a": round(max(tot_i_3p_a, tot_l1_a), 1),
+            "i_l2_a": 0.0,
+            "i_l3_a": 0.0,
+            "imbalance_pct": 0.0,
+            "balanced": True,
+        }
+    else:
+        phase_amps = {"L1": 0.0, "L2": 0.0, "L3": 0.0}
+        for pl in sorted(panel_loads, key=lambda p: float(p.get("i_calc_1p_a") or 0.0), reverse=True):
+            # Assign individual circuits inside the panel or assign 1P panel to the lightest phase
+            for circ in pl.get("circuits") or []:
+                best_ph = min(phase_amps, key=phase_amps.get)
+                circ["phase"] = best_ph
+                phase_amps[best_ph] += float(circ.get("i_calc_a") or 0.0) * (float(pl.get("demand_factor_kd") or 0.75))
+            pl["phase"] = max(("L1", "L2", "L3"), key=lambda ph: sum(float(c.get("i_calc_a") or 0.0) for c in pl["circuits"] if c.get("phase") == ph))
+        for circ in roof_pump_panel["circuits"]:
             best_ph = min(phase_amps, key=phase_amps.get)
             circ["phase"] = best_ph
-            phase_amps[best_ph] += float(circ.get("i_calc_a") or 0.0) * (float(pl.get("demand_factor_kd") or 0.75))
-        pl["phase"] = max(("L1", "L2", "L3"), key=lambda ph: sum(float(c.get("i_calc_a") or 0.0) for c in pl["circuits"] if c.get("phase") == ph))
-    for circ in roof_pump_panel["circuits"]:
-        best_ph = min(phase_amps, key=phase_amps.get)
-        circ["phase"] = best_ph
-        phase_amps[best_ph] += float(circ.get("i_calc_a") or 0.0) * 0.8
+            phase_amps[best_ph] += float(circ.get("i_calc_a") or 0.0) * 0.8
 
-    max_ph = max(phase_amps.values()) if phase_amps else 1.0
-    min_ph = min(phase_amps.values()) if phase_amps else 0.0
-    avg_ph = sum(phase_amps.values()) / 3.0 if sum(phase_amps.values()) > 0 else 1.0
-    imbalance_pct = round(((max_ph - min_ph) / max(1.0, avg_ph)) * 100.0, 1)
-    phase_balance = {
-        "i_l1_a": round(phase_amps["L1"], 1),
-        "i_l2_a": round(phase_amps["L2"], 1),
-        "i_l3_a": round(phase_amps["L3"], 1),
-        "imbalance_pct": imbalance_pct,
-        "balanced": imbalance_pct <= 15.0,
-    }
+        max_ph = max(phase_amps.values()) if phase_amps else 1.0
+        min_ph = min(phase_amps.values()) if phase_amps else 0.0
+        avg_ph = sum(phase_amps.values()) / 3.0 if sum(phase_amps.values()) > 0 else 1.0
+        imbalance_pct = round(((max_ph - min_ph) / max(1.0, avg_ph)) * 100.0, 1)
+        phase_balance = {
+            "phases": 3,
+            "i_l1_a": round(phase_amps["L1"], 1),
+            "i_l2_a": round(phase_amps["L2"], 1),
+            "i_l3_a": round(phase_amps["L3"], 1),
+            "imbalance_pct": imbalance_pct,
+            "balanced": imbalance_pct <= 15.0,
+        }
 
     # ELV (Extra-Low Voltage): Network Rack/Switch, Wi-Fi 6 APs, RJ45, CCTV PoE, Intercom
     elv_devices: list[dict[str, Any]] = []
@@ -913,7 +1317,12 @@ def route_building_electrical(spec: dict) -> dict:
         if kind_e != "RACK_SWITCH":
             cat6_total_m += round(abs(pos_e[0] - msb_pos[0]) / 1000.0 + abs(pos_e[1] - msb_pos[1]) / 1000.0 + abs(pos_e[2] - msb_pos[2]) / 1000.0 + 3.0, 1)
 
-    _add_elv(g_sid, "RACK_SWITCH", "ELV_RACK_SWITCH_SET", "Tủ Rack 6U + Switch PoE 16P + Router + NVR", [elec_riser_xy[0], max(400.0, elec_riser_xy[1] - 350.0), 1950.0], unit_e="tủ")
+    rack_pos = [
+        round(panel_face_xy[0] + panel_wall_normal[0] * 115.0, 1),
+        round(panel_face_xy[1] + panel_wall_normal[1] * 115.0, 1),
+        2050.0,
+    ]
+    _add_elv(g_sid, "RACK_SWITCH", "ELV_RACK_SWITCH_SET", "Tủ Rack 6U + Switch PoE 16P + Router + NVR", rack_pos, unit_e="tủ")
     for st_e in non_roof:
         sid_e = st_e["id"]
         ze_fl = float(st_e["elevation_mm"])
@@ -926,7 +1335,11 @@ def route_building_electrical(spec: dict) -> dict:
             spk_e = str(sp_e.get("kind") or "").lower()
             if any(k_el in spk_e for k_el in ("living", "bedroom", "study", "office")) and sp_e.get("rect_mm"):
                 rx_e, ry_e, rw_e, rd_e = [float(v) for v in sp_e["rect_mm"]]
-                _add_elv(sid_e, "RJ45_OUTLET", "ELEC_OUTLET_SWITCH_SET", f"Ổ mạng RJ45 Cat6 ({sp_e.get('name', sp_e['id'])})", [rx_e + rw_e * 0.5, ry_e + 120.0, ze_fl + 400.0], unit_e="bộ")
+                per_e = 2.0 * (rw_e + rd_e)
+                blk_e = _wall_opening_spans_for_room(spec, sid_e, sp_e["rect_mm"])
+                t_rj = _nudge_perimeter_point(per_e, rw_e * 0.5, blk_e)
+                rj_m = _perimeter_wall_mount(sp_e["rect_mm"], t_rj, face_inset_mm=15.0, chase_inset_mm=16.0)
+                _add_elv(sid_e, "RJ45_OUTLET", "ELEC_OUTLET_SWITCH_SET", f"Ổ mạng RJ45 Cat6 ({sp_e.get('name', sp_e['id'])})", [rj_m["face_xy"][0], rj_m["face_xy"][1], ze_fl + 400.0], unit_e="bộ")
     _add_elv(g_sid, "CCTV_POE", "ELV_CCTV_POE_PC", "Camera IP PoE 4MP mặt tiền / cổng", [W_mm * 0.25, 350.0, 2850.0])
     _add_elv(g_sid, "CCTV_POE", "ELV_CCTV_POE_PC", "Camera IP PoE 4MP sảnh tầng 1", [W_mm * 0.75, 2200.0, 2750.0])
     _add_elv(g_sid, "CCTV_POE", "ELV_CCTV_POE_PC", "Camera IP PoE 4MP sân sau", [W_mm * 0.5, max(1200.0, D_mm - 600.0), 2850.0])
@@ -947,7 +1360,7 @@ def route_building_electrical(spec: dict) -> dict:
         "target_resistance_ohm": 4.0,
         "rods": "6 cọc đồng mạ D16 L=2.4m (khoảng cách ≥ 2.5m) + hóa chất GEM",
         "down_conductor": "Cáp đồng trần thoát sét M50mm² + hộp kiểm tra +1.5m",
-        "spd": "SPD Type 2 40kA 3P+N tại MSB-MAIN",
+        "spd": f"SPD Type 2 40kA {'1P+N' if supply_phases == 1 else '3P+N'} tại MSB-MAIN",
     }
 
     mounting_heights_mm = {
@@ -962,15 +1375,23 @@ def route_building_electrical(spec: dict) -> dict:
         "AC_INVERTER": 2600,
     }
 
+    supply_sys_str = (
+        "1 Pha 2 Dây 220V - 50Hz, nối đất an toàn TN-S (R_đất <= 4 Ohm)"
+        if supply_phases == 1
+        else "3 Pha 4 Dây 380/220V - 50Hz, nối đất an toàn TN-S (R_đất <= 4 Ohm)"
+    )
+
     spec["elec_panels"] = panels
     spec["elec_devices"] = devices
     spec["elec_runs"] = runs
     spec["elec_schedule"] = {
-        "supply_system": "3 Pha 4 Dây 380/220V - 50Hz, nối đất an toàn TN-S (R_đất <= 4 Ohm)",
+        "supply_phases": supply_phases,
+        "supply_system": supply_sys_str,
         "msb_id": "MSB-MAIN",
         "total_installed_kw": tot_inst_kw,
         "simultaneity_ks": tot_kd,
         "total_calc_kw": tot_calc_kw,
+        "design_current_a": tot_i_3p_a,
         "design_current_3p_a": tot_i_3p_a,
         "msb_main_breaker": msb_brk,
         "incoming_feeder": inc_fdr,

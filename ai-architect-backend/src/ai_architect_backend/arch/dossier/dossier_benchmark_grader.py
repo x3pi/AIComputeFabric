@@ -22,6 +22,9 @@ from .dossier_standard import (
     MASTER_PARITY_MAX_SCORE,
     evaluate_clean_room_white_label,
     get_required_dossier_checklist,
+    resolve_expected_sheet_kinds,
+    resolve_expected_tcvn_tokens,
+    resolve_forbidden_phantom_sheet_kinds,
 )
 
 
@@ -97,22 +100,21 @@ def _score_completeness_from_plan(
     checklist: dict[str, Any],
     max_pts: float,
 ) -> tuple[float, dict[str, Any]]:
-    dspec = DISCIPLINE_SPECS[disc]
-    req_kinds = list(dspec.get("required_sheet_kinds") or [])
+    prof = checklist.get("profile") if isinstance(checklist.get("profile"), dict) else checklist
+    req_kinds = resolve_expected_sheet_kinds(prof, disc)
+    forbidden_kinds = resolve_forbidden_phantom_sheet_kinds(prof, disc)
     present_kinds = {str(p.get("kind") or "") for p in plan_items if isinstance(p, dict)}
     missing_kinds = [k for k in req_kinds if k not in present_kinds]
-
-    if disc == "KC":
-        roof_opts = dspec.get("roof_kinds_one_of") or []
-        if roof_opts and not any(all(rk in present_kinds for rk in opt) for opt in roof_opts):
-            missing_kinds.append("ROOF_STRUCT")
+    phantom_kinds = [k for k in forbidden_kinds if k in present_kinds]
 
     full_txt = pdf_info.get("full_text") or ""
-    req_tokens = list(dspec.get("required_tcvn_tokens") or [])
+    req_tokens = resolve_expected_tcvn_tokens(prof, disc)
     missing_tokens = [tk for tk in req_tokens if tk.upper() not in full_txt.upper()]
 
     # Dynamic scaling check vs spec entities
     entity_gaps: list[str] = []
+    if phantom_kinds:
+        entity_gaps.append(f"Phát sinh bản vẽ ảo không thuộc công trình: {phantom_kinds}")
     if disc == "KT":
         arch_floors = {p.get("storey_id") for p in plan_items if p.get("kind") == "ARCH"}
         for sid in checklist["occupied_storey_ids"]:
@@ -138,13 +140,14 @@ def _score_completeness_from_plan(
             entity_gaps.append("Hồ sơ dự toán ít hơn 4 tờ chuẩn (DT-00..DT-03+)")
 
     total_checks = max(1, len(req_kinds) + len(req_tokens) + 2)
-    failed_checks = len(missing_kinds) + len(missing_tokens) + len(entity_gaps)
+    failed_checks = len(missing_kinds) + len(phantom_kinds) + len(missing_tokens) + len(entity_gaps)
     ratio = max(0.0, min(1.0, (total_checks - failed_checks) / float(total_checks)))
     if not pdf_info.get("exists"):
         ratio = 0.0
     score = round(max_pts * ratio, 2)
     return score, {
         "missing_kinds": missing_kinds,
+        "phantom_kinds": phantom_kinds,
         "missing_tokens": missing_tokens,
         "entity_gaps": entity_gaps,
         "planned_sheets": len(plan_items),
@@ -356,7 +359,7 @@ def grade_dossier_package(
             hard_failures.append(f"[{disc}] Phát hiện trang stub 'CHẾ ĐỘ XEM NHANH'.")
 
         if disc == "MEP" and pinfo["exists"]:
-            if re.search(r"P_đặt\s*=\s*0(?:\.0+)?\s*kW", full_txt) or re.search(r"P_tt\s*=\s*0(?:\.0+)?\s*kW", full_txt) or re.search(r"Dòng tính toán tổng 3P:\s*0(?:\.0+)?\s*A", full_txt):
+            if re.search(r"P_đặt\s*=\s*0(?:\.0+)?\s*kW", full_txt) or re.search(r"P_tt\s*=\s*0(?:\.0+)?\s*kW", full_txt) or re.search(r"Dòng tính toán tổng (?:1P|3P):\s*0(?:\.0+)?\s*A", full_txt):
                 hard_failures.append("[MEP] Lỗi công suất/dòng điện bằng 0 (placeholder bug).")
 
         if disc == "DT" and pinfo["exists"]:

@@ -304,6 +304,35 @@ class TestDesignSanityAuditor(unittest.TestCase):
         self.assertIn("WC_DOOR_TOO_NARROW_QCVN10", codes)
         self.assertIn("DOOR_LATCH_PINCH", codes)
 
+    def test_consultant_2d_auto_repairs_wc_exterior_door_and_door_swing_collision(self):
+        from ai_architect_backend.arch import consultant_2d_agent
+
+        flawed_contract = {
+            "rooms": [
+                {"id": "SP-F1-LIV", "storey_id": "F1", "name": "Phòng khách", "kind": "living", "x_norm": 0.03, "y_norm": 0.40, "w_norm": 0.94, "h_norm": 0.56},
+                {"id": "SP-F1-WC", "storey_id": "F1", "name": "WC", "kind": "wc", "x_norm": 0.60, "y_norm": 0.04, "w_norm": 0.36, "h_norm": 0.34},
+            ],
+            "wall_openings": [
+                {"storey_id": "F1", "wall": "rear", "kind": "exterior_solid_door", "is_walkthrough_door": True, "sill_m": 0.0, "width_m": 0.85, "height_m": 2.2, "u0_norm": 0.70, "u1_norm": 0.82, "leaf_count": 1, "room": "SP-F1-WC"},
+            ],
+            "interior_doors": [
+                {"storey_id": "F1", "id": "ID-WC", "from_room": "SP-F1-LIV", "to_room": "SP-F1-WC", "wall": "interior_partition", "width_m": 0.80, "kind": "hinged_door"},
+            ],
+            "room_fixtures": [
+                {"storey_id": "F1", "room_id": "SP-F1-WC", "name": "Vanity", "category": "sanitary", "x_norm": 0.78, "y_norm": 0.33, "w_norm": 0.22, "d_norm": 0.14},
+            ],
+        }
+        before = design_sanity_auditor.audit_contract_sanity_2d(flawed_contract, 8.0, 10.0)
+        self.assertFalse(before["ok"])
+        ergo_before = consultant_2d_agent.check_2d_ergonomic_clearances(flawed_contract, 8.0, 10.0)
+        combined = list(before.get("issues") or []) + list(ergo_before.get("issues") or [])
+        repaired = consultant_2d_agent._auto_repair_2d_contract(flawed_contract, combined, 8.0, 10.0, 1)
+        after = design_sanity_auditor.audit_contract_sanity_2d(repaired, 8.0, 10.0)
+        after_codes = {i["code"] for i in after.get("issues") or []}
+        self.assertNotIn("WC_EXTERIOR_DOOR", after_codes)
+        ergo_after = consultant_2d_agent.check_2d_ergonomic_clearances(repaired, 8.0, 10.0)
+        self.assertEqual(ergo_after["error_count"], 0)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -746,6 +746,34 @@ def run_sovereign_dossier_studio(
         substrate=substrate,
         write_report=True,
     )
+    # Automatically sync AI-fixable cross-discipline substrate drift without surfacing raw conflicts
+    if arbitration and arbitration.get("ai_fixable_conflicts"):
+        try:
+            sync_res = apply_safe_arbitration_sync(substrate.project_dir, rev=rev, arbitration_report=arbitration)
+            if isinstance(sync_res, dict) and sync_res.get("applied"):
+                substrate = prepare_shared_truth_substrate(substrate.project_dir, rev, mode="full", company_dir=company_dir)
+                arbitration = run_cross_discipline_arbitration(
+                    substrate.project_dir,
+                    rev=rev,
+                    agent_results=par_rep.get("agents"),
+                    substrate=substrate,
+                    write_report=True,
+                )
+                scorecard = grade_dossier_package(
+                    substrate.project_dir,
+                    rev=rev,
+                    agent_results=par_rep.get("agents"),
+                    run_cold_sla_check=run_cold_sla_check,
+                    run_visual_critic=(mode_in != "deterministic"),
+                    enable_vlm=enable_vlm,
+                    vlm_provider=provider,
+                    vlm_model=model,
+                    max_visual_sheets_per_discipline=max_visual_sheets_per_discipline,
+                    vlm_critic_fn=vlm_critic_fn,
+                    write_reports=True,
+                )
+        except Exception:
+            pass
     visual_audit = scorecard.get("visual_audit")
 
     best_disc_metrics: dict[str, float] = {}

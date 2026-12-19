@@ -623,7 +623,8 @@ def run_all_arch_checks(spec: dict, ifc_path: str = None, company_dir: str = Non
                 s2_errors.append(f"Dầm {bd.get('mark')}: thiếu thông số thép chủ")
         if not sdet.get("footing_details") and spec.get("footings"):
             s2_errors.append("Thiếu bảng khai triển cốt thép móng")
-        if not sdet.get("slab_details") and any(sl.get("elevated") is not False for sl in (spec.get("slabs") or [])):
+        from .dossier.dossier_standard import derive_project_dossier_profile
+        if not sdet.get("slab_details") and derive_project_dossier_profile(spec)["has_any_suspended_rc_slab"]:
             s2_errors.append("Thiếu bảng khai triển cốt thép bản sàn")
         if spec.get("approved_rebar_schedule"):
             from .rebar_bbs import compute_approved_bbs

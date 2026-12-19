@@ -24,6 +24,7 @@ from . import render_bridge as _rb
 from . import sheet_kit as _sk
 from . import struct_bbs_sheets as _sbbs
 from . import struct_details as _sd
+from .dossier_standard import derive_project_dossier_profile
 
 
 # ---------------------------------------------------------------------------
@@ -406,7 +407,8 @@ def _draw_beam_card_mini(
 # 2. Elevated Structural Floor Mapping & Sequential Sheet Planner (`KC-00..KC-NN`)
 # ---------------------------------------------------------------------------
 def extract_elevated_structural_levels(spec: dict[str, Any], mode: str = "full") -> list[dict[str, Any]]:
-    """Map structural framing & suspended slabs strictly to `SÀN TẦNG 2 .. SÀN TẦNG MÁI` (never `SÀN TẦNG 1`)."""
+    """Map structural framing & suspended slabs strictly to `SÀN TẦNG 2 ..` + roof slab/ring-beam (never `SÀN TẦNG 1`)."""
+    prof = derive_project_dossier_profile(spec)
     storeys = sorted(spec.get("storeys") or [], key=lambda s: float(s.get("elevation_mm") or 0.0))
     occ = [s for s in storeys if not s.get("is_roof") and not str(s.get("id", "")).upper().startswith("R")]
     roof_sts = [s for s in storeys if s.get("is_roof") or str(s.get("id", "")).upper().startswith("R")]
@@ -423,19 +425,23 @@ def extract_elevated_structural_levels(spec: dict[str, Any], mode: str = "full")
             "wall_storey_id": str(st.get("id")),
             "elevation_mm": float(st.get("elevation_mm") or (i * 3400.0)),
             "is_roof": False,
+            "has_rc_slab": True,
         })
 
     if roof_sts or roof_slabs or occ:
         r_sid = str(roof_sts[-1]["id"]) if roof_sts else (str(roof_slabs[0]["storey_id"]) if roof_slabs else "ROOF")
-        r_elev = float(roof_sts[-1].get("elevation_mm") or 10400.0) if roof_sts else 10400.0
+        top_occ_elev = float(occ[-1].get("elevation_mm") or 0.0) + float(occ[-1].get("height_mm") or 3600.0) if occ else 3600.0
+        r_elev = float(roof_sts[-1].get("elevation_mm") or top_occ_elev) if roof_sts else top_occ_elev
         top_occ_sid = str(occ[-1].get("id")) if occ else "F1"
+        has_rc_rf = bool(prof["has_rc_roof_slab"])
         levels.append({
-            "label": "Sàn Tầng Mái",
+            "label": "Sàn Tầng Mái" if has_rc_rf else "Dầm Giằng Đỉnh Tường & Thu Hồi Mái",
             "slab_storey_id": r_sid,
             "beam_storey_id": top_occ_sid,
             "wall_storey_id": r_sid,
             "elevation_mm": r_elev,
             "is_roof": True,
+            "has_rc_slab": has_rc_rf,
         })
 
     if mode == "compact" and len(levels) > 2:
@@ -446,29 +452,37 @@ def extract_elevated_structural_levels(spec: dict[str, Any], mode: str = "full")
 def plan_struct_sheets(spec: dict[str, Any], mode: str = "full") -> list[dict[str, Any]]:
     """Build dynamic sequential sheet plan `KC-00 .. KC-NN` driven 100% by `spec` entities."""
     work_spec = spec if spec.get("structural_detailing") else compute_structural_detailing(copy.deepcopy(spec))
+    prof = derive_project_dossier_profile(work_spec)
     sdet = work_spec.get("structural_detailing") or {}
     prelim_bbs = work_spec.get("prelim_rebar_bbs") or compute_prelim_rebar_bbs(work_spec)
     bbs_info = compute_approved_bbs(work_spec)
     rules = load_structural_design_rules(work_spec)
     beams_per_pg = max(2, min(4, int((rules.get("layout_rules") or {}).get("beams_per_detail_sheet") or 3)))
 
+    is_pile = prof["foundation_type"] == "pile"
+    found_plan_title = (
+        "MẶT BẰNG ĐỊNH VỊ MÓNG CỌC (ĐÀI CỌC), TIM CỌC & ĐÀ KIỀNG"
+        if is_pile
+        else "MẶT BẰNG ĐỊNH VỊ MÓNG, CỔ CỘT & ĐÀ KIỀNG"
+    )
     items: list[dict[str, Any]] = [
         {"title": "BÌA - DANH MỤC BẢN VẼ KẾT CẤU", "group": "S0", "kind": "COVER_TOC", "scale": "Không TL", "legacy_alias": "S100"},
         {"title": "GHI CHÚ CHUNG PHẦN KẾT CẤU (10 MỤC TCVN)", "group": "S0", "kind": "GENERAL_NOTES", "scale": "Không TL"},
         {"title": "BẢNG TRA NEO NỐI, TẢI TRỌNG & 4 SƠ ĐỒ NÚT CHUẨN", "group": "S0", "kind": "GUIDE_TABLES", "scale": "Không TL"},
         {"title": "PHỐI CẢNH 3D HỆ KHUNG BTCT TOÀN NHÀ", "group": "S0", "kind": "FRAME_3D", "scale": "Trục đo"},
-        {"title": "MẶT BẰNG ĐỊNH VỊ MÓNG, CỔ CỘT & ĐÀ KIỀNG", "group": "S1", "kind": "FOUND_PLAN", "scale": "1 : 75", "legacy_alias": "S101"},
+        {"title": found_plan_title, "group": "S1", "kind": "FOUND_PLAN", "scale": "1 : 75", "legacy_alias": "S101"},
         {"title": "THẺ MẶT CẮT NGANG ĐÀ KIỀNG ĐIỂN HÌNH", "group": "S1", "kind": "TIE_BEAM_SECS", "scale": "1 : 10"},
         {"title": "PHỐI CẢNH 3D HỆ MÓNG - CỔ CỘT - ĐÀ KIỀNG", "group": "S1", "kind": "FOUND_3D", "scale": "Trục đo"},
     ]
 
-    # S1: Footing detail sheets & 3D rebar cage sheets (2 groups/sheet)
+    # S1: Footing / Pile-cap detail sheets & 3D rebar cage sheets (2 groups/sheet)
     f_details = sdet.get("footing_details") or []
+    fdn_noun = "ĐÀI CỌC" if is_pile else "MÓNG"
     for i in range(0, max(1, len(f_details)), 2):
         chunk = f_details[i : i + 2]
         mks = ", ".join(f["mark"] for f in chunk) or "M1"
         items.append({
-            "title": f"CHI TIẾT MÓNG {mks} (MẶT BẰNG, MẶT CẮT 1-1)",
+            "title": f"CHI TIẾT {fdn_noun} {mks} (MẶT BẰNG, MẶT CẮT 1-1)",
             "group": "S1",
             "kind": "FOOTING_DETAIL",
             "footings": chunk,
@@ -479,7 +493,7 @@ def plan_struct_sheets(spec: dict[str, Any], mode: str = "full") -> list[dict[st
         chunk = f_details[i : i + 2]
         mks = ", ".join(f["mark"] for f in chunk) or "M1"
         items.append({
-            "title": f"PHỐI CẢNH 3D LỒNG THÉP MÓNG {mks}",
+            "title": f"PHỐI CẢNH 3D LỒNG THÉP {fdn_noun} {mks}",
             "group": "S1",
             "kind": "FOOTING_REBAR_3D",
             "footings": chunk,
@@ -509,28 +523,38 @@ def plan_struct_sheets(spec: dict[str, Any], mode: str = "full") -> list[dict[st
             "legacy_alias": "S106" if i == 0 else "",
         })
 
-    # S3: Elevated floor framing + 2-layer slab rebar (`SÀN TẦNG 2 .. SÀN TẦNG MÁI`)
+    # S3: Elevated floor framing + 2-layer slab rebar (only emit FLOOR_SLAB_REBAR for levels with a real RC slab!)
     levels = extract_elevated_structural_levels(work_spec, mode=mode)
+    s108_assigned = False
     for li, lv in enumerate(levels):
         lbl_u = lv["label"].upper()
+        has_sl = bool(lv.get("has_rc_slab", True))
+        fr_title = f"MẶT BẰNG KẾT CẤU DẦM - {lbl_u}" if has_sl else f"MẶT BẰNG KẾT CẤU {lbl_u}"
         items.append({
-            "title": f"MẶT BẰNG KẾT CẤU DẦM - {lbl_u}",
+            "title": fr_title,
             "group": "S3",
             "kind": "FLOOR_FRAMING",
             "level": lv,
             "scale": "1 : 75",
             "legacy_alias": f"S{103 + min(2, li)}",
         })
-        items.append({
-            "title": f"MẶT BẰNG BỐ TRÍ THÉP {lbl_u} (2 LỚP & GIA CƯỜNG TƯỜNG)",
-            "group": "S3",
-            "kind": "FLOOR_SLAB_REBAR",
-            "level": lv,
-            "scale": "1 : 75",
-            "legacy_alias": "S108" if li == 0 else "",
-        })
+        if has_sl:
+            items.append({
+                "title": f"MẶT BẰNG BỐ TRÍ THÉP {lbl_u} (2 LỚP & GIA CƯỜNG TƯỜNG)",
+                "group": "S3",
+                "kind": "FLOOR_SLAB_REBAR",
+                "level": lv,
+                "scale": "1 : 75",
+                "legacy_alias": "S108" if not s108_assigned else "",
+            })
+            s108_assigned = True
+    sec_cards_title = (
+        "THẺ THỐNG KÊ MẶT CẮT NGANG DẦM & SÀN ÂM / BAN CÔNG"
+        if prof["has_any_suspended_rc_slab"]
+        else "THẺ THỐNG KÊ MẶT CẮT NGANG DẦM GIẰNG & CẤU TẠO NỀN"
+    )
     items.append({
-        "title": "THẺ THỐNG KÊ MẶT CẮT NGANG DẦM & SÀN ÂM / BAN CÔNG",
+        "title": sec_cards_title,
         "group": "S3",
         "kind": "BEAM_SLAB_SEC_CARDS",
         "scale": "1 : 10 / 1 : 15",
@@ -550,12 +574,15 @@ def plan_struct_sheets(spec: dict[str, Any], mode: str = "full") -> list[dict[st
             "legacy_alias": "S107" if i == 0 else "",
         })
 
-    # S5: Cantilever, 2-Sheet Stairs, Lintels/Stiffeners, Septic, Adaptive Roof
-    items.append({"title": "CHI TIẾT THÉP SÀN CÔNG XÔN / BAN CÔNG / Ô VĂNG", "group": "S5", "kind": "CANTILEVER_DETAIL", "scale": "1 : 10"})
-    items.append({"title": "KẾT CẤU CẦU THANG BTCT (MC A-A, B-B & 3 NÚT PHÓNG TO)", "group": "S5", "kind": "STAIR_SECTIONS", "scale": "1 : 30 / 1 : 10", "legacy_alias": "S109"})
-    items.append({"title": "MẶT BẰNG KẾT CẤU CẦU THANG BỘ & THUYẾT MINH", "group": "S5", "kind": "STAIR_PLAN", "scale": "1 : 20"})
+    # S5: Strictly Entity-Driven Details (zero fake stairs, zero fake cantilevers, zero fake RC septic!)
+    if prof["has_cantilever"]:
+        items.append({"title": "CHI TIẾT THÉP SÀN CÔNG XÔN / BAN CÔNG / Ô VĂNG", "group": "S5", "kind": "CANTILEVER_DETAIL", "scale": "1 : 10"})
+    if prof["has_stairs"]:
+        items.append({"title": "KẾT CẤU CẦU THANG BTCT (MC A-A, B-B & 3 NÚT PHÓNG TO)", "group": "S5", "kind": "STAIR_SECTIONS", "scale": "1 : 30 / 1 : 10", "legacy_alias": "S109"})
+        items.append({"title": "MẶT BẰNG KẾT CẤU CẦU THANG BỘ & THUYẾT MINH", "group": "S5", "kind": "STAIR_PLAN", "scale": "1 : 20"})
     items.append({"title": "CHI TIẾT LANH TÔ - BỔ TRỤ - GIẰNG TƯỜNG XÂY", "group": "S5", "kind": "LINTEL_STIFFENER", "scale": "1 : 10 / 1 : 20"})
-    items.append({"title": "KẾT CẤU BỂ TỰ HOẠI 3 NGĂN BTCT", "group": "S5", "kind": "SEPTIC_RC", "scale": "1 : 20 / 1 : 25"})
+    if prof["has_rc_septic"]:
+        items.append({"title": "KẾT CẤU BỂ TỰ HOẠI 3 NGĂN BTCT", "group": "S5", "kind": "SEPTIC_RC", "scale": "1 : 20 / 1 : 25"})
 
     rf = sdet.get("roof_struct_detail") or {}
     if rf.get("is_steel_framed_roof"):
@@ -684,7 +711,11 @@ def _render_frame_3d_vector_in_box(
             c.setStrokeColor(colors.HexColor("#DC2626"))
             c.line(*vp[0], *vp[2]); c.line(*vp[1], *vp[3])
 
-    elev_slabs = [sl for sl in (spec.get("slabs") or []) if sl.get("elevated") is not False]
+    elev_slabs = [
+        sl for sl in (spec.get("slabs") or [])
+        if sl.get("elevated") is not False
+        and (derive_project_dossier_profile(spec)["has_rc_roof_slab"] or not str(sl.get("storey_id", "")).upper().startswith("R"))
+    ]
     drawn_slabs: set[int] = set()
 
     # Layer 2..K: Strictly ascending per occupied storey (Columns + Trimmed Ceiling Beams -> Stairs -> Slab Above)
@@ -935,11 +966,11 @@ def _render_kc02_guide_tables(c, spec: dict[str, Any], plan: list[dict[str, Any]
         ("S100", alias_map.get("S100", "KC-00"), "Bìa, Danh mục & Ghi chú TCVN 5574"),
         ("S101", alias_map.get("S101", "KC-04"), "Mặt bằng Định vị Móng & Đà kiềng"),
         ("S102", alias_map.get("S102", "KC-07"), "Chi tiết Móng 1:25 & Lồng thép 3D"),
-        ("S103 / S104 / S105", alias_map.get("S103", "KC-15"), "Mặt bằng Kết cấu Dầm - Sàn Các tầng"),
-        ("S106", alias_map.get("S106", "KC-14"), "Kết cấu Cột BTCT & Mặt cắt Cột"),
-        ("S107", alias_map.get("S107", "KC-20"), "Khai triển Dầm dọc & MC Gối/Nhịp"),
-        ("S108", alias_map.get("S108", "KC-16"), "Mặt bằng Thép Sàn 2 lớp & Sàn âm"),
-        ("S109 / S110", f"{alias_map.get('S109', 'KC-28')} / {alias_map.get('S110', 'KC-35')}", "Kết cấu Cầu thang & Thống kê Thép BBS"),
+        ("S103 / S104 / S105", alias_map.get("S103", "N/A"), "Mặt bằng Kết cấu Dầm - Sàn / Mái"),
+        ("S106", alias_map.get("S106", "N/A"), "Kết cấu Cột BTCT & Mặt cắt Cột"),
+        ("S107", alias_map.get("S107", "N/A"), "Khai triển Dầm dọc & MC Gối/Nhịp"),
+        ("S108", alias_map.get("S108", "N/A (Không sàn treo)"), "Mặt bằng Thép Sàn 2 lớp & Sàn âm"),
+        ("S109 / S110", f"{alias_map.get('S109', 'N/A (1 tầng)')} / {alias_map.get('S110', plan[-2]['code'] if len(plan) >= 2 else 'KC-NN')}", "Kết cấu Cầu thang & Thống kê Thép BBS"),
     ]
     t5 = _sk.VectorTable([_sk.TableColumn("Mã OpenBIM", 112.0, "center"), _sk.TableColumn("Mã KC", 72.0, "center"), _sk.TableColumn("Nội dung tương ứng", lw - 184.0, "left")], font_reg=f_reg, font_bld=f_bld, font_size=4.9, row_pad_y=1.2, max_lines_per_cell=1, min_row_h=10.2)
     t5.draw_rows_fit(c, _sk.WORK_X0, cur_y - 6.0, bot_y, [{"cells": [a, b, desc]} for a, b, desc in s_refs])
@@ -1776,11 +1807,11 @@ def _render_floor_slab_rebar(c, spec: dict[str, Any], sdet: dict[str, Any], item
 
 
 def _render_beam_slab_sec_cards(c, spec: dict[str, Any], sdet: dict[str, Any], f_reg: str, f_bld: str) -> None:
-    del spec
+    prof = derive_project_dossier_profile(spec)
     top_y = _sk.WORK_Y1 - 24.0
     bot_y = _sk.WORK_Y0 + 8.0
     bm_dets = sdet.get("beam_details") or []
-    sl_det = (sdet.get("slab_details") or [{"bottom_mesh": "Ø10a150", "top_support_mesh": "Ø10a150", "thickness_mm": 120}])[0]
+    sl_det = (sdet.get("slab_details") or [{"bottom_mesh": "Ø10a150", "top_support_mesh": "Ø10a150", "thickness_mm": prof["ground_slab_thk_mm"]}])[0]
 
     # Top 60%: Beam section cards grid
     mid_y = bot_y + (top_y - bot_y) * 0.40
@@ -1801,9 +1832,21 @@ def _render_beam_slab_sec_cards(c, spec: dict[str, Any], sdet: dict[str, Any], f
             scale_pt_per_mm=0.22, show_flange=True, clip_rect=clip_b,
         )
 
-    # Bottom 40%: Slab Drop Sections (WC -50mm & Balcony -30mm)
+    # Bottom 40%: Slab Drop / Edge Joint Sections adaptive to actual building features
+    left_card = (
+        ("MC SÀN ÂM WC HẠ CỐT -50MM (1 : 15)", -50)
+        if (prof["has_wc"] and prof["has_any_suspended_rc_slab"])
+        else ("MC NỀN TRỆT & ĐÀ KIỀNG BIÊN LIÊN KẾT (1 : 15)", 0)
+    )
+    if prof["has_balcony"] and prof["has_any_suspended_rc_slab"]:
+        right_card = ("MC SÀN BAN CÔNG HẠ CỐT -30MM (1 : 15)", -30)
+    elif prof["has_any_suspended_rc_slab"]:
+        right_card = ("MC SÀN BIÊN & DẦM BO MẶT NGOÀI (1 : 15)", 0)
+    else:
+        right_card = ("MC DẦM GIẰNG ĐỈNH TƯỜNG & LIÊN KẾT BIÊN (1 : 15)", 0)
+
     hw = (_sk.WORK_W - 12.0) * 0.5
-    for si, (ttl, drop_mm) in enumerate((("MC SÀN ÂM WC HẠ CỐT -50MM (1 : 15)", -50), ("MC SÀN BAN CÔNG HẠ CỐT -30MM (1 : 15)", -30))):
+    for si, (ttl, drop_mm) in enumerate((left_card, right_card)):
         sx0 = _sk.WORK_X0 + si * (hw + 12.0)
         clip_s = (sx0, bot_y, sx0 + hw, mid_y)
         c.setFillColor(colors.white)
@@ -1814,7 +1857,7 @@ def _render_beam_slab_sec_cards(c, spec: dict[str, Any], sdet: dict[str, Any], f
         y_sl = bot_y + 115.0
         _sk.draw_material_hatch_box(c, sx0 + 28.0, y_sl, 170.0, 26.0, "rc", bg_hex="#F1F5F9", stroke_hex="#0F172A")
         _sk.draw_material_hatch_box(c, sx0 + 198.0, y_sl - 46.0, 36.0, 72.0, "rc", bg_hex="#E2E8F0", stroke_hex="#0F172A")
-        drop_pt = 12.0 if drop_mm == -50 else 8.0
+        drop_pt = 12.0 if drop_mm == -50 else (8.0 if drop_mm == -30 else 0.0)
         _sk.draw_material_hatch_box(c, sx0 + 234.0, y_sl - drop_pt, 185.0, 24.0, "rc", bg_hex="#E0F2FE", stroke_hex="#0284C7")
         c.saveState()
         c.setStrokeColor(colors.HexColor("#DC2626"))
@@ -1824,7 +1867,12 @@ def _render_beam_slab_sec_cards(c, spec: dict[str, Any], sdet: dict[str, Any], f
         c.setStrokeColor(colors.HexColor("#1D4ED8"))
         c.line(sx0 + 140.0, y_sl + 20.0, sx0 + 228.0, y_sl + 20.0)
         c.restoreState()
-        _sk.draw_text(c, sx0 + 14.0, bot_y + 24.0, f"• Lớp dưới: {sl_det['bottom_mesh']} · Mũ gối: {sl_det['top_support_mesh']} · Hạ cốt {drop_mm}mm neo dầm >= 35d.", f_reg, 5.5, region="work", clip_rect=clip_s, max_w=hw - 28.0, auto_shrink=True)
+        cap_txt = (
+            f"• Lớp dưới: {sl_det['bottom_mesh']} · Mũ gối: {sl_det['top_support_mesh']} · Hạ cốt {drop_mm}mm neo dầm >= 35d."
+            if drop_mm < 0
+            else f"• Thép liên kết: {sl_det['bottom_mesh']} · Neo vào dầm/đà kiềng >= 35d · Bê tông {prof['concrete_code']}."
+        )
+        _sk.draw_text(c, sx0 + 14.0, bot_y + 24.0, cap_txt, f_reg, 5.5, region="work", clip_rect=clip_s, max_w=hw - 28.0, auto_shrink=True)
 
 
 # ---------------------------------------------------------------------------

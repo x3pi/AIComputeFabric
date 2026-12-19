@@ -726,6 +726,10 @@ def audit_arch_dossier_semantics(
     from ..drawings_2d import opening_schedule_rows
     from ..lib_store import load_catalog
     from .arch_details import _select_door_profile_key
+    from .dossier_standard import derive_project_dossier_profile, resolve_forbidden_phantom_sheet_kinds
+
+    prof = derive_project_dossier_profile(spec)
+    forbidden_kt = set(resolve_forbidden_phantom_sheet_kinds(prof, "KT"))
 
     pdf_path = str(arch_res.get("pdf_path") or "")
     sheet_codes = [str(c) for c in (arch_res.get("sheet_codes") or [])]
@@ -817,6 +821,23 @@ def audit_arch_dossier_semantics(
             elif body_key:
                 ws_body_headers[body_key] = sc
 
+    # 2b. Typology parity: zero phantom KT sheets & dynamic grid-span elevation titles
+    phantom_kt_hits = sorted({str(p.get("kind")) for p in sheet_plan if p.get("kind") in forbidden_kt})
+    if phantom_kt_hits:
+        gates["unique_sheet_titles_and_headers"].append(
+            f"Hồ sơ KT phát sinh tờ bản vẽ ảo không thuộc công trình: {phantom_kt_hits}."
+        )
+    elev_titles = " | ".join(str(p.get("title") or "") for p in sheet_plan if p.get("kind") == "ELEV")
+    if elev_titles:
+        if f"TRỤC {prof['front_axis_span']}" not in elev_titles.upper():
+            gates["unique_sheet_titles_and_headers"].append(
+                f"Tiêu đề mặt đứng chính chưa theo lưới trục thực tế 'TRỤC {prof['front_axis_span']}': {elev_titles}"
+            )
+        if f"TRỤC {prof['right_axis_span']}" not in elev_titles.upper():
+            gates["unique_sheet_titles_and_headers"].append(
+                f"Tiêu đề mặt đứng bên chưa theo lưới trục thực tế 'TRỤC {prof['right_axis_span']}': {elev_titles}"
+            )
+
     # 3. Typed cross-references (src_sheet, ref_kind, target_sheet) -> plan_by_code[target_sheet]['kind'] == ref_kind
     audit_dict = arch_res.get("ledger_audit") or {}
     raw_xrefs = list(led.cross_refs) if led is not None else list(audit_dict.get("cross_refs") or [])
@@ -852,7 +873,7 @@ def audit_arch_dossier_semantics(
 
     # 4. Opening detail geometry hash gates (CT1 != CT2 != CT3, >=8 ops, cross-system distinctness, no floor door-swing on windows)
     op_detail_items = [p for p in sheet_plan if p.get("kind") == "OPENING_DETAIL"]
-    if not op_detail_items:
+    if not op_detail_items and prof["opening_mark_count"] > 0:
         gates["opening_detail_geometry_gates"].append("Không có tờ OPENING_DETAIL nào trong plan.")
     ct3_hashes_by_sys: dict[str, set[str]] = {}
     rx_b_fb = _sk.WORK_X0 + 514.0
@@ -1122,7 +1143,16 @@ def audit_struct_dossier_semantics(
                 f"Mặt bằng Cột thiếu bóng trục lưới: {missing_cax}."
             )
 
-    # 3. Elevated structural floor mapping (never "DẦM - SÀN TẦNG 1", must cover SÀN TẦNG 2 .. SÀN TẦNG MÁI)
+    # 3. Elevated structural floor mapping (never "DẦM - SÀN TẦNG 1"; adaptive to elevated RC slabs & roof system)
+    from .dossier_standard import derive_project_dossier_profile, resolve_forbidden_phantom_sheet_kinds
+
+    prof = derive_project_dossier_profile(spec)
+    forbidden_kc = set(resolve_forbidden_phantom_sheet_kinds(prof, "KC"))
+    phantom_kc_hits = sorted({str(p.get("kind")) for p in sheet_plan if p.get("kind") in forbidden_kc})
+    if phantom_kc_hits:
+        gates["elevated_structural_floor_mapping"].append(
+            f"Hồ sơ KC phát sinh tờ kết cấu ảo không thuộc công trình: {phantom_kc_hits}."
+        )
     if "DẦM - SÀN TẦNG 1" in full_txt.upper() or "THÉP SÀN 2 LỚP TẦNG 1" in full_txt.upper():
         gates["elevated_structural_floor_mapping"].append(
             "Lỗi ngữ nghĩa kết cấu: gọi nhầm dầm sàn treo tầng trên thành 'SÀN TẦNG 1'."
@@ -1133,8 +1163,11 @@ def audit_struct_dossier_semantics(
     has_roof = any(s.get("is_roof") or str(s.get("id", "")).upper().startswith("R") for s in (spec.get("storeys") or [])) or any(
         str(sl.get("storey_id", "")).upper().startswith("R") for sl in (spec.get("slabs") or [])
     )
-    if has_roof and "SÀN TẦNG MÁI" not in full_txt.upper():
-        gates["elevated_structural_floor_mapping"].append("Bỏ sót mặt bằng kết cấu 'SÀN TẦNG MÁI'.")
+    if has_roof:
+        if prof["has_rc_roof_slab"] and "SÀN TẦNG MÁI" not in full_txt.upper():
+            gates["elevated_structural_floor_mapping"].append("Bỏ sót mặt bằng kết cấu 'SÀN TẦNG MÁI'.")
+        elif not prof["has_rc_roof_slab"] and not any(tok in full_txt.upper() for tok in ("MÁI", "ĐỈNH TƯỜNG", "KÈO THÉP")):
+            gates["elevated_structural_floor_mapping"].append("Bỏ sót mặt bằng dầm giằng đỉnh tường / kết cấu mái.")
 
     # 4. Region geometry distinctness & beam rebar dot parity
     sdet = spec.get("structural_detailing") or {}
@@ -1165,33 +1198,37 @@ def audit_struct_dossier_semantics(
                     f"4 sơ đồ nút chuẩn trên KC-02 bị trùng hình ({len(set(kc02_hashes))}/4 unique)."
                 )
 
-        # 4b. Stair 3 zoomed nodes
-        st_pidx = (kind_to_pidxs.get("STAIR_SECTIONS") or [code_to_pidx.get("KC-28", -1)])[0]
-        if st_pidx < 0:
-            gates["region_geometry_distinctness_and_rebar_dot_parity"].append("Thiếu tờ Chi tiết Cầu thang BTCT.")
-        else:
-            st_hashes: list[str] = []
-            for ni in range(1, 4):
-                fb_box = (_sk.WORK_X0 + (ni - 1) * 318.0, _sk.WORK_Y0 + 18.0, _sk.WORK_X0 + (ni - 1) * 318.0 + 304.0, _sk.WORK_Y0 + 308.0)
-                r_box = led.named_regions.get((st_pidx, f"STAIR_NODE_{ni}"), fb_box)
-                sig = led.region_geometry_signature(st_pidx, r_box)
-                if sig["op_count"] < 12:
+        # 4b. Stair 3 zoomed nodes (only when building actually has stairs)
+        if prof["has_stairs"]:
+            st_pidx = (kind_to_pidxs.get("STAIR_SECTIONS") or [code_to_pidx.get("KC-28", -1)])[0]
+            if st_pidx < 0:
+                gates["region_geometry_distinctness_and_rebar_dot_parity"].append("Thiếu tờ Chi tiết Cầu thang BTCT.")
+            else:
+                st_hashes: list[str] = []
+                for ni in range(1, 4):
+                    fb_box = (_sk.WORK_X0 + (ni - 1) * 318.0, _sk.WORK_Y0 + 18.0, _sk.WORK_X0 + (ni - 1) * 318.0 + 304.0, _sk.WORK_Y0 + 308.0)
+                    r_box = led.named_regions.get((st_pidx, f"STAIR_NODE_{ni}"), fb_box)
+                    sig = led.region_geometry_signature(st_pidx, r_box)
+                    if sig["op_count"] < 12:
+                        gates["region_geometry_distinctness_and_rebar_dot_parity"].append(
+                            f"STAIR_NODE_{ni} quá sơ sài: op_count={sig['op_count']} < 12."
+                        )
+                    st_hashes.append(sig["sha1"])
+                if len(set(st_hashes)) < 3:
                     gates["region_geometry_distinctness_and_rebar_dot_parity"].append(
-                        f"STAIR_NODE_{ni} quá sơ sài: op_count={sig['op_count']} < 12."
+                        f"3 nút phóng đại cầu thang bị vẽ trùng nhau ({len(set(st_hashes))}/3 unique sha1)."
                     )
-                st_hashes.append(sig["sha1"])
-            if len(set(st_hashes)) < 3:
-                gates["region_geometry_distinctness_and_rebar_dot_parity"].append(
-                    f"3 nút phóng đại cầu thang bị vẽ trùng nhau ({len(set(st_hashes))}/3 unique sha1)."
-                )
 
-        # 4c. Detail regions (Cantilever, Lintel, Stiffener, Septic) >= 18 ops & distinct
-        detail_checks = [
-            ("CANTILEVER_DETAIL", "DETAIL_CANTILEVER", 0),
+        # 4c. Detail regions (adaptive to Cantilever, Lintel, Stiffener, Septic) >= 18 ops & distinct
+        detail_checks: list[tuple[str, str, int]] = []
+        if prof["has_cantilever"]:
+            detail_checks.append(("CANTILEVER_DETAIL", "DETAIL_CANTILEVER", 0))
+        detail_checks.extend([
             ("LINTEL_STIFFENER", "DETAIL_LINTEL", 1),
             ("LINTEL_STIFFENER", "DETAIL_STIFFENER", 2),
-            ("SEPTIC_RC", "DETAIL_SEPTIC", 3),
-        ]
+        ])
+        if prof["has_rc_septic"]:
+            detail_checks.append(("SEPTIC_RC", "DETAIL_SEPTIC", 3))
         kc30_fb_idx = code_to_pidx.get("KC-30", -1)
         cw_fb = (_sk.WORK_W - 14.0) * 0.5
         ch_fb = (_sk.WORK_H - 38.0) * 0.5
@@ -1212,7 +1249,7 @@ def audit_struct_dossier_semantics(
                     f"Khung chi tiết {reg_nm} rỗng/thưa: op_count={sig['op_count']} < 18."
                 )
             det_hashes.append(sig["sha1"])
-        if len(det_hashes) == 4 and len(set(det_hashes)) < 4:
+        if len(det_hashes) >= 2 and len(set(det_hashes)) < len(det_hashes):
             gates["region_geometry_distinctness_and_rebar_dot_parity"].append("Các khung chi tiết có hình học trùng nhau.")
 
         # 4d. Beam cross-section rebar dot parity
@@ -1300,8 +1337,14 @@ def audit_struct_dossier_semantics(
         for lt in lintels:
             if str(lt["mark"]) not in full_txt:
                 gates["entity_coverage_100pct"].append(f"Thiếu lanh tô {lt['mark']} trên bản vẽ.")
-    if not sdet.get("septic_rc_detail") or "BỂ TỰ HOẠI" not in full_txt.upper():
-        gates["entity_coverage_100pct"].append("Thiếu chi tiết & dữ liệu Bể tự hoại 3 ngăn BTCT.")
+    if prof["has_rc_septic"]:
+        if not sdet.get("septic_rc_detail") or "BỂ TỰ HOẠI" not in full_txt.upper():
+            gates["entity_coverage_100pct"].append("Thiếu chi tiết & dữ liệu Bể tự hoại 3 ngăn BTCT.")
+    else:
+        if "BPH1" in bbs_txt:
+            gates["entity_coverage_100pct"].append("Công trình không dùng bể tự hoại BTCT nhưng BBS vẫn phát sinh thép BPH1.")
+    if not prof["has_stairs"] and "TH1" in bbs_txt:
+        gates["entity_coverage_100pct"].append("Công trình 1 tầng không có cầu thang nhưng BBS vẫn phát sinh thép cầu thang TH1.")
     if not sdet.get("roof_struct_detail"):
         gates["entity_coverage_100pct"].append("Thiếu `roof_struct_detail` thích ứng trong structural_detailing.")
 
@@ -1508,19 +1551,38 @@ def audit_mep_dossier_semantics(
                             f"Mục lục {sc_cov} thiếu mã tờ '{row_sc}'."
                         )
 
-    # 2. Non-zero electrical loads, voltage drop & riser/ELV schematic
+    # 2. Non-zero electrical loads, voltage drop, phase consistency & riser/ELV schematic
+    from .dossier_standard import derive_project_dossier_profile, resolve_forbidden_phantom_sheet_kinds
+
+    prof = derive_project_dossier_profile(spec)
+    forbidden_mep = set(resolve_forbidden_phantom_sheet_kinds(prof, "MEP"))
+    phantom_mep_hits = sorted({str(p.get("kind")) for p in sheet_plan if p.get("kind") in forbidden_mep})
+    if phantom_mep_hits:
+        gates["full_storey_and_wc_coverage"].append(
+            f"Hồ sơ MEP phát sinh tờ hệ thống ảo không thuộc công trình: {phantom_mep_hits}."
+        )
+
     if re.search(r"P_đặt\s*=\s*0(?:\.0+)?\s*kW", full_txt) or re.search(r"P_tt\s*=\s*0(?:\.0+)?\s*kW", full_txt):
         gates["non_zero_electrical_loads_and_balance"].append("Phát hiện lỗi placeholder P_đặt=0 kW hoặc P_tt=0 kW.")
-    if re.search(r"Dòng tính toán tổng 3P:\s*0(?:\.0+)?\s*A", full_txt):
-        gates["non_zero_electrical_loads_and_balance"].append("Phát hiện lỗi placeholder Dòng tính toán tổng 3P: 0 A.")
+    if re.search(r"Dòng tính toán tổng (?:1P|3P):\s*0(?:\.0+)?\s*A", full_txt):
+        gates["non_zero_electrical_loads_and_balance"].append("Phát hiện lỗi placeholder Dòng tính toán tổng: 0 A.")
     if not re.search(r"P_đặt\s*=\s*[1-9]\d*(?:\.\d+)?\s*kW", full_txt):
         gates["non_zero_electrical_loads_and_balance"].append("Thiếu giá trị P_đặt > 0 kW trên sơ đồ nguyên lý điện.")
+    if prof["elec_phases"] == 1 and "ĐỒNG HỒ EVN 3P" in full_txt.upper():
+        gates["non_zero_electrical_loads_and_balance"].append("Công trình cấp điện 1 pha nhưng sơ đồ trục vẫn ghi 'ĐỒNG HỒ EVN 3P'.")
     for req_e in ("ME-01-03", "ME-01-04", "ME-04-03", "ME-06-03", "ΔU", "LUX"):
         if req_e.upper() not in full_txt.upper():
             gates["non_zero_electrical_loads_and_balance"].append(f"Thiếu thành phần tính toán/sơ đồ điện '{req_e}'.")
 
-    # 3. Hydraulic 9 tables & plumbing details
-    for req_p in ("P-00-02", "P-00-03", "P-06-02", "P-06-03", "P-06-05", "P-06-07", "WSFU", "DFU", "H_TD", "ΔH > 300"):
+    # 3. Hydraulic 9 tables & adaptive plumbing details
+    req_plumb_tokens = ["P-00-02", "P-00-03", "P-06-02", "P-06-03", "WSFU", "DFU", "H_TD"]
+    if prof["has_any_septic"]:
+        req_plumb_tokens.append("P-06-05")
+    if prof["has_roof_tank"]:
+        req_plumb_tokens.append("P-06-07")
+        if prof["has_solar_heater"]:
+            req_plumb_tokens.append("ΔH > 300")
+    for req_p in req_plumb_tokens:
         if req_p.upper() not in full_txt.upper():
             gates["hydraulic_9_tables_and_details"].append(f"Thiếu chi tiết/bảng tính cấp thoát nước '{req_p}'.")
 
@@ -1530,13 +1592,16 @@ def audit_mep_dossier_semantics(
         for dim_code in (f"ME-02-DIM-{idx}", f"ME-03-DIM-{idx}"):
             if dim_code not in sheet_codes:
                 gates["full_storey_and_wc_coverage"].append(f"Thiếu bản vẽ định vị kích thước tầng {idx}: '{dim_code}'.")
-    wcs = _collect_unique_wcs(spec)
+    wcs = _collect_unique_wcs(spec) if prof["has_wc"] else []
     wc_pages = [p for p in sheet_plan if p.get("kind") == "P_WC_DETAIL"]
     if len(wc_pages) < len(wcs):
         gates["full_storey_and_wc_coverage"].append(f"Số tờ chi tiết WC ({len(wc_pages)}) < số cụm WC ({len(wcs)}).")
 
-    # 5. Legacy Revit cross-references preserved
-    for tok in ("PHẦN ĐIỆN", "PHẦN ĐIỀU HÒA THÔNG GIÓ", "PHẦN CẤP THOÁT NƯỚC", "E100", "E101", "M100", "M104", "P100", "P116", "P117"):
+    # 5. Legacy Revit cross-references preserved for active subsystems
+    req_revit_tokens = ["PHẦN ĐIỆN", "PHẦN CẤP THOÁT NƯỚC", "E100", "E101", "P100", "P116", "P117"]
+    if prof["has_hvac"]:
+        req_revit_tokens.extend(["PHẦN ĐIỀU HÒA THÔNG GIÓ", "M100", "M104"])
+    for tok in req_revit_tokens:
         if tok not in full_txt:
             gates["legacy_revit_crossref_intact"].append(f"Thiếu tham chiếu/tiêu đề chuẩn '{tok}'.")
 

@@ -188,6 +188,29 @@ def _build_vn_kitchen_cabinet(args: dict[str, Any], _emit_progress: ProgressFn) 
     })
 
 
+def _bim_audit_design_sanity(args: dict[str, Any], _emit_progress: ProgressFn) -> dict[str, Any]:
+    import json
+    from .. import design_sanity_auditor, engine as E
+
+    pdir = os.path.abspath(str(args.get("project_dir") or ""))
+    if not pdir or not os.path.isdir(pdir):
+        raise ValueError("Invalid project_dir for bim_audit_design_sanity")
+    rev = str(args.get("rev") or "rev1")
+    spec, spath = E.load_spec(pdir, rev)
+    auto_rep = bool(args.get("auto_repair", args.get("autoRepair", False)))
+    rebuild_ifc = bool(args.get("rebuild_ifc", args.get("rebuildIfc", False)))
+    res = design_sanity_auditor.audit_design_sanity(spec, auto_repair=auto_rep)
+    if auto_rep and res.get("repairedRooms"):
+        with open(spath, "w", encoding="utf-8") as sf:
+            json.dump(spec, sf, ensure_ascii=False, indent=2)
+        if rebuild_ifc:
+            try:
+                E.build_full_bim_package(pdir, rev)
+            except Exception as exc:
+                res["ifcRebuildWarning"] = str(exc)
+    return res
+
+
 HANDLERS = {
     "bim_cad_tools_list": _bim_cad_tools_list,
     "bim_cad_preview": _bim_cad_preview,
@@ -198,6 +221,7 @@ HANDLERS = {
     "place_room_furniture": _place_room_furniture,
     "audit_3d_scene": _audit_3d_scene,
     "bim_audit_3d_element_parity": _audit_3d_element_parity,
+    "bim_audit_design_sanity": _bim_audit_design_sanity,
     "visual_qa_critic": _visual_qa_critic,
     "add_louver_system": _add_louver_system,
     "build_vn_smart_roof": _build_vn_smart_roof,

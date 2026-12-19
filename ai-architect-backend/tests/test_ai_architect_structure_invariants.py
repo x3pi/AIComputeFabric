@@ -31,8 +31,12 @@ class TestAiArchitectStructureInvariants(unittest.TestCase):
             "sovereign_resume_info",
             "admin_get_overview",
             "audit_construction_readiness",
+            "bim_audit_design_sanity",
         }
         self.assertTrue(required.issubset(set(cmds)))
+        self.assertIn("interior_rerender_shot", worker_pool.HEAVY_CMDS)
+        self.assertNotIn("interior_rerender", worker_pool.HEAVY_CMDS)
+        self.assertTrue(worker_pool.HEAVY_CMDS.issubset(set(cmds)))
 
     def test_http_server_reexports_worker_pool_symbols(self) -> None:
         for name in (

@@ -666,7 +666,15 @@ def compile_ifc4(spec: dict, out_ifc_path: str, company_dir: str = None) -> dict
             ifcopenshell.api.geometry.assign_representation(f, product=p_ent, representation=rep)
             ifcopenshell.api.geometry.edit_object_placement(f, product=p_ent, matrix=_mat4(p1[0] - 0.5 * dm, p1[1] - 0.5 * dm, min(p1[2], p2[2])), is_si=True)
         ifcopenshell.api.spatial.assign_container(f, products=[p_ent], relating_structure=storey_entities[sid])
-        _set_arch_pset(f, p_ent, run["id"], run.get("status", "VERIFIED"), "mep_pipe", spec.get("source_id"), {"System": run["system"], "DiameterMm": int(run.get("diameter_mm", 32)), "SlopePct": run.get("slope_pct", 0.0)})
+        _set_arch_pset(
+            f, p_ent, run["id"], run.get("status", "VERIFIED"), "mep_pipe", spec.get("source_id"),
+            {
+                "System": run["system"],
+                "DiameterMm": int(run.get("diameter_mm", 32)),
+                "SlopePct": run.get("slope_pct", 0.0),
+                "InstallMode": str(run.get("install_mode") or "CONCEALED_ABOVE_CEILING"),
+            },
+        )
         pipe_products.append(p_ent)
         pipe_segments_all.append((p_ent, str(run["system"]), run["start_mm"], run["end_mm"]))
 
@@ -779,11 +787,19 @@ def compile_ifc4(spec: dict, out_ifc_path: str, company_dir: str = None) -> dict
     elec_sys.Name = "SYS_ELECTRICAL_POWER_AND_LIGHTING"
     elec_products = []
 
+    def _orient_wall_dims(along_m: float, depth_m: float, wn: list | None) -> tuple[float, float]:
+        if isinstance(wn, (list, tuple)) and len(wn) >= 2 and (abs(float(wn[0])) > 0.01 or abs(float(wn[1])) > 0.01):
+            if abs(float(wn[0])) > abs(float(wn[1])):
+                return depth_m, along_m
+            return along_m, depth_m
+        return along_m, depth_m
+
     for pnl in spec.get("elec_panels") or []:
         sid = pnl["storey_id"]
         px, py, pz = [v / 1000.0 for v in pnl["pos_mm"]]
         is_msb = "MSB" in pnl["id"]
-        pw_m, pd_m, ph_m = (0.50, 0.22, 0.70) if is_msb else (0.36, 0.14, 0.45)
+        along_p, depth_p, ph_m = (0.50, 0.13, 0.70) if is_msb else (0.36, 0.12, 0.45)
+        pw_m, pd_m = _orient_wall_dims(along_p, depth_p, pnl.get("wall_normal"))
         pb_ent = ifcopenshell.api.root.create_entity(f, ifc_class="IfcElectricDistributionBoard", name=pnl["id"])
         pb_ent.GlobalId = pnl["ifc_guid"]
         rep = _box_rep(f, body_ctx, pw_m, pd_m, ph_m)
@@ -792,25 +808,34 @@ def compile_ifc4(spec: dict, out_ifc_path: str, company_dir: str = None) -> dict
         ifcopenshell.api.spatial.assign_container(f, products=[pb_ent], relating_structure=storey_entities[sid])
         _set_arch_pset(
             f, pb_ent, pnl["id"], pnl.get("status", "VERIFIED"), "elec_panel", spec.get("source_id"),
-            {"BreakerSpec": pnl.get("breaker", ""), "FeederCable": pnl.get("feeder_cable", "")},
+            {
+                "BreakerSpec": pnl.get("breaker", ""),
+                "FeederCable": pnl.get("feeder_cable", ""),
+                "InstallMode": str(pnl.get("install_mode") or "RECESSED_IN_WALL"),
+            },
         )
         elec_products.append(pb_ent)
 
+    # Tuple format: (ifc_class, (along_wall_m, depth_normal_m, height_z_m))
     dev_cls_map = {
-        "LED_DOWNLIGHT": ("IfcLightFixture", (0.16, 0.16, 0.08)),
-        "SWITCH": ("IfcSwitchingDevice", (0.12, 0.08, 0.12)),
-        "OUTLET_16A": ("IfcOutlet", (0.14, 0.08, 0.10)),
-        "OUTLET_IP44": ("IfcOutlet", (0.14, 0.09, 0.12)),
-        "OUTLET_COUNTER_20A": ("IfcOutlet", (0.16, 0.09, 0.12)),
-        "POWER_32A_STEAMER": ("IfcSwitchingDevice", (0.22, 0.15, 0.28)),
-        "AC_INVERTER": ("IfcUnitaryEquipment", (0.24, 0.95, 0.30)),
-        "EXHAUST_FAN": ("IfcUnitaryEquipment", (0.25, 0.25, 0.15)),
-        "WATER_HEATER_WC": ("IfcBoiler", (0.45, 0.32, 0.32)),
+        "LED_DOWNLIGHT": ("IfcLightFixture", (0.16, 0.16, 0.06)),
+        "SWITCH": ("IfcSwitchingDevice", (0.116, 0.024, 0.080)),
+        "OUTLET_16A": ("IfcOutlet", (0.120, 0.024, 0.080)),
+        "OUTLET_IP44": ("IfcOutlet", (0.120, 0.026, 0.095)),
+        "OUTLET_COUNTER_20A": ("IfcOutlet", (0.125, 0.024, 0.085)),
+        "POWER_32A_STEAMER": ("IfcSwitchingDevice", (0.20, 0.13, 0.26)),
+        "AC_INVERTER": ("IfcUnitaryEquipment", (0.90, 0.22, 0.29)),
+        "EXHAUST_FAN": ("IfcUnitaryEquipment", (0.25, 0.25, 0.14)),
+        "WATER_HEATER_WC": ("IfcBoiler", (0.130, 0.028, 0.130)),
     }
     for dev in spec.get("elec_devices") or []:
         sid = dev["storey_id"]
         px, py, pz = [v / 1000.0 for v in dev["pos_mm"]]
-        ifc_cls, (dx_m, dy_m, dz_m) = dev_cls_map.get(dev["kind"], ("IfcOutlet", (0.14, 0.10, 0.10)))
+        ifc_cls, (along_m, depth_m, dz_m) = dev_cls_map.get(dev["kind"], ("IfcOutlet", (0.12, 0.024, 0.08)))
+        if dev["kind"] == "AC_INVERTER" and dev.get("unit_type") == "cassette":
+            dx_m, dy_m, dz_m = 0.65, 0.65, 0.22
+        else:
+            dx_m, dy_m = _orient_wall_dims(along_m, depth_m, dev.get("wall_normal"))
         dv_ent = ifcopenshell.api.root.create_entity(f, ifc_class=ifc_cls, name=dev["id"])
         dv_ent.GlobalId = dev["ifc_guid"]
         rep = _box_rep(f, body_ctx, dx_m, dy_m, dz_m)
@@ -828,6 +853,7 @@ def compile_ifc4(spec: dict, out_ifc_path: str, company_dir: str = None) -> dict
                 "ControlsGroups": ",".join(str(g) for g in (dev.get("controls_groups") or [])),
                 "MountingHeightMm": float(dev.get("mounting_height_mm") or 0.0),
                 "BtuH": int(dev.get("btu") or 0),
+                "InstallMode": str(dev.get("install_mode") or "FLUSH_IN_WALL"),
             },
         )
         elec_products.append(dv_ent)
@@ -856,14 +882,23 @@ def compile_ifc4(spec: dict, out_ifc_path: str, company_dir: str = None) -> dict
         ifcopenshell.api.spatial.assign_container(f, products=[c_ent], relating_structure=storey_entities[sid])
         _set_arch_pset(
             f, c_ent, erun["id"], erun.get("status", "VERIFIED"), "elec_conduit", spec.get("source_id"),
-            {"CircuitType": erun["circuit_type"], "CableSpec": erun.get("cable_spec", "")},
+            {
+                "CircuitType": erun["circuit_type"],
+                "CableSpec": erun.get("cable_spec", ""),
+                "InstallMode": str(erun.get("install_mode") or "CONCEALED_ABOVE_CEILING"),
+            },
         )
         elec_products.append(c_ent)
 
     for elv_d in (spec.get("elec_elv") or {}).get("devices") or []:
         sid_lv = elv_d["storey_id"] if elv_d.get("storey_id") in storey_entities else next(iter(storey_entities))
         px, py, pz = [float(v) / 1000.0 for v in (elv_d.get("pos_mm") or [0.0, 0.0, 1500.0])]
-        dx_m, dy_m, dz_m = (0.45, 0.35, 0.55) if elv_d.get("kind") == "RACK_SWITCH" else (0.16, 0.16, 0.08)
+        if elv_d.get("kind") == "RACK_SWITCH":
+            dx_m, dy_m, dz_m = 0.22, 0.22, 0.48
+        elif elv_d.get("kind") == "RJ45_OUTLET":
+            dx_m, dy_m, dz_m = 0.024, 0.024, 0.080
+        else:
+            dx_m, dy_m, dz_m = 0.16, 0.16, 0.06
         lv_ent = ifcopenshell.api.root.create_entity(f, ifc_class="IfcCommunicationsAppliance", name=elv_d["id"])
         lv_ent.GlobalId = elv_d["ifc_guid"]
         rep = _box_rep(f, body_ctx, dx_m, dy_m, dz_m)

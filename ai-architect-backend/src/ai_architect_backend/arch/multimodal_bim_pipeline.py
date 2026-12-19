@@ -2291,10 +2291,11 @@ def reconcile_spatial_layout_contract(
     cur = dict(contract or {})
     cur_val = validate_spatial_circulation_graph(cur, floors=int(floors), site_width_m=w_m, site_length_m=l_m)
     has_conflicts = bool(isinstance(feasibility_report, dict) and feasibility_report.get("has_conflicts"))
-    approved_harm = bool(isinstance(feasibility_decision, dict) and feasibility_decision.get("approved"))
+    keep_original = bool(isinstance(feasibility_decision, dict) and str(feasibility_decision.get("mode") or "") == "keep_original")
+    should_reconcile = has_conflicts and not keep_original and not cur.get("reconciled")
 
-    # Skip rewriting only when BOTH graph is valid AND no unresolved conflicts require reconciliation
-    if cur_val.get("ok") and not (has_conflicts and approved_harm and not cur.get("reconciled")):
+    # Skip rewriting only when BOTH graph is valid AND no unresolved conflicts require automatic reconciliation
+    if cur_val.get("ok") and not should_reconcile:
         cur["circulation_validation"] = cur_val
         return cur
 

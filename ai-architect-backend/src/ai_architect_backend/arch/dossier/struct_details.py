@@ -138,6 +138,10 @@ def render_footing_detail_sheet(
         c.rect(bx, bot_y, bw_box, top_y - bot_y, fill=1, stroke=1)
 
         mk = str(ft.get("mark") or "M1")
+        is_pile_cap = str(ft.get("foundation_type") or "pad") == "pile_cap"
+        piles_cfg = ft.get("piles") or {}
+        n_piles = int(piles_cfg.get("count") or 2) if isinstance(piles_cfg, dict) else 2
+        pile_d = int(piles_cfg.get("section_mm") or 250) if isinstance(piles_cfg, dict) else 250
         bw, bl, bh = [int(v) for v in (ft.get("size_mm") or [1200, 1200, 450])[:3]]
         lean_h = int(ft.get("lean_concrete_mm") or 100)
         is_ecc = bool(ft.get("is_eccentric"))
@@ -146,7 +150,8 @@ def render_footing_detail_sheet(
         ov_free = int(ft.get("lean_overhang_free_mm") or 100)
         ov_bnd = int(ft.get("lean_overhang_bnd_mm") or 0)
 
-        hdr_t = f"CHI TIẾT MÓNG {mk} ({bw}×{bl}×{bh}mm · SL: {ft.get('count', 1)}) — {'LỆCH TÂM GIỮA RANH' if is_ecc else 'ĐÚNG TÂM'}"
+        fdn_lbl = "ĐÀI CỌC" if is_pile_cap else "MÓNG"
+        hdr_t = f"CHI TIẾT {fdn_lbl} {mk} ({bw}×{bl}×{bh}mm · SL: {ft.get('count', 1)}) — {'LỆCH TÂM GIỮA RANH' if is_ecc else 'ĐÚNG TÂM'}"
         _sk.draw_text(c, bx + 10.0, top_y - 16.0, hdr_t, f_bld, 7.2, color_hex=_sk.Palette.ACCENT_BLUE, region="work", clip_rect=clip_b, max_w=bw_box - 20.0, auto_shrink=True)
 
         # --- TOP HALF: Footing Plan 1:25 ---
@@ -190,7 +195,7 @@ def render_footing_detail_sheet(
         ):
             c.line(corner_x, corner_y, sx_c, sy_c)
 
-        # Rebar mesh inside plan
+        # Rebar mesh inside plan (+ driven pile footprints when foundation_type == 'pile_cap')
         c.setStrokeColor(colors.HexColor("#1D4ED8"))
         c.setLineWidth(0.55)
         for k in range(1, 6):
@@ -198,6 +203,24 @@ def render_footing_detail_sheet(
             gy = py0 + pl_p * k / 6.0
             c.line(gx, py0 + 4.0, gx, py1 - 4.0)
             c.line(px0 + 4.0, gy, px1 - 4.0, gy)
+        if is_pile_cap:
+            pd_p = max(10.0, pile_d * sc_p)
+            pile_xys = (
+                [(px0 + pw_p * 0.24, py0 + pl_p * 0.5), (px0 + pw_p * 0.76, py0 + pl_p * 0.5)]
+                if n_piles <= 2
+                else [
+                    (px0 + pw_p * 0.24, py0 + pl_p * 0.24),
+                    (px0 + pw_p * 0.76, py0 + pl_p * 0.24),
+                    (px0 + pw_p * 0.24, py0 + pl_p * 0.76),
+                    (px0 + pw_p * 0.76, py0 + pl_p * 0.76),
+                ]
+            )
+            c.setStrokeColor(colors.HexColor("#0F766E"))
+            c.setLineWidth(0.85)
+            for pcx, pcy in pile_xys[:max(2, n_piles)]:
+                c.rect(pcx - pd_p * 0.5, pcy - pd_p * 0.5, pd_p, pd_p, fill=0, stroke=1)
+                c.line(pcx - pd_p * 0.6, pcy, pcx + pd_p * 0.6, pcy)
+                c.line(pcx, pcy - pd_p * 0.6, pcx, pcy + pd_p * 0.6)
 
         c.setFillColor(colors.HexColor("#DC2626"))
         c.rect(cx_p - cw_p * 0.5, cy_p - cl_p * 0.5, cw_p, cl_p, fill=1, stroke=0)
@@ -233,20 +256,25 @@ def render_footing_detail_sheet(
         pl_rx = px1 + 38.0
         if pl_rx + 115.0 < bx + bw_box:
             pl_rw = bx + bw_box - pl_rx - 8.0
-            _sk.draw_text(c, pl_rx, top_y - 44.0, "THÔNG SỐ MÓNG:", f_bld, 6.0, color_hex=_sk.Palette.INK, region="work", clip_rect=clip_b)
-            for li, ltxt in enumerate([
+            _sk.draw_text(c, pl_rx, top_y - 44.0, f"THÔNG SỐ {fdn_lbl}:", f_bld, 6.0, color_hex=_sk.Palette.INK, region="work", clip_rect=clip_b)
+            spec_bullets = [
                 f"• Kích thước: {bw}×{bl}×{bh}mm",
                 f"• Lưới đáy X: {ft.get('bottom_mesh_x', 'Ø12a150')}",
                 f"• Lưới đáy Y: {ft.get('bottom_mesh_y', 'Ø12a150')}",
                 f"• BT lót B10 dày {lean_h}mm",
                 f"• Lớp bảo vệ c0 = {ft.get('cover_mm', 40)}mm",
                 f"• N_tt = {ft.get('n_base_kn', 420)} kN",
-                f"• p_tc = {ft.get('p_net_kpa', 110)} <= R_tc={ft.get('p_allowable_kpa', 150)} kPa",
-            ]):
+                (
+                    f"• Cọc BTCT: {n_piles} cọc {pile_d}×{pile_d}mm (ngàm đài 100mm)"
+                    if is_pile_cap
+                    else f"• p_tc = {ft.get('p_net_kpa', 110)} <= R_tc={ft.get('p_allowable_kpa', 150)} kPa"
+                ),
+            ]
+            for li, ltxt in enumerate(spec_bullets):
                 _sk.draw_text(c, pl_rx, top_y - 62.0 - li * 16.0, ltxt, f_reg, 5.4, region="work", clip_rect=clip_b, max_w=pl_rw, auto_shrink=True)
 
         # --- BOTTOM HALF: Section 1-1 1:25 with multi-layer soil/lean/RC hatches & bubbles 1..8 ---
-        sec_base_y = bot_y + 118.0
+        sec_base_y = bot_y + (134.0 if is_pile_cap else 118.0)
         mw_s = min(210.0, bw * sc_p)
         mh_s = max(46.0, bh * sc_p * 1.15)
         sx0 = bx + 78.0
@@ -254,9 +282,14 @@ def render_footing_detail_sheet(
         col_x_s = sx0 + (col_rx / max(1, bw)) * mw_s
         col_x_s = min(max(sx0 + 18.0, col_x_s), sx1 - 18.0)
 
-        # Soil & B10 hatch layers
+        # Soil & B10 hatch layers (+ driven pile shafts beneath pile cap when is_pile_cap)
         _sk.draw_material_hatch_box(c, sx0 - ov_l - 12.0, sec_base_y - 24.0, mw_s + ov_l + ov_r + 24.0, 12.0, "earth", bg_hex="#FEF3C7", stroke_hex="#92400E")
         _sk.draw_material_hatch_box(c, sx0 - ov_l, sec_base_y - 12.0, mw_s + ov_l + ov_r, 12.0, "concrete_mortar", bg_hex="#E2E8F0", stroke_hex="#475569")
+        if is_pile_cap:
+            pw_sh = max(12.0, pile_d * sc_p)
+            for p_frac in (0.24, 0.76):
+                psx = sx0 + mw_s * p_frac - pw_sh * 0.5
+                _sk.draw_material_hatch_box(c, psx, sec_base_y - 36.0, pw_sh, 42.0, "rc", bg_hex="#CBD5E1", stroke_hex="#0F766E")
         # Ground slab & compacted sand around column pedestal
         gnd_y = sec_base_y + mh_s + 58.0
         _sk.draw_material_hatch_box(c, sx0 - 12.0, gnd_y - 12.0, mw_s + 24.0, 12.0, "sand", bg_hex="#FFFBEB", stroke_hex="#B45309")
@@ -309,10 +342,10 @@ def render_footing_detail_sheet(
         c.restoreState()
 
         # Section dims
-        _sk.draw_linear_dim_tcvn(c, sx0, sec_base_y, sx1, sec_base_y, -34.0, f"{bw}", f_reg, font_size=5.1, clip_rect=clip_b)
+        _sk.draw_linear_dim_tcvn(c, sx0, sec_base_y, sx1, sec_base_y, -44.0 if is_pile_cap else -34.0, f"{bw}", f_reg, font_size=5.1, clip_rect=clip_b)
         _sk.draw_linear_dim_tcvn(c, sx0, sec_base_y, sx0, sec_base_y + mh_s, -12.0, f"{bh}", f_reg, font_size=5.0, clip_rect=clip_b)
         _sk.draw_linear_dim_tcvn(c, sx0, sec_base_y - 12.0, sx0, sec_base_y, -12.0, f"{lean_h}", f_reg, font_size=4.6, clip_rect=clip_b)
-        _sk.draw_view_header(c, sx0 + mw_s * 0.5, sec_base_y - 52.0, f"MẶT CẮT 1-1 MÓNG {mk}", "1 : 25", f_bld, f_reg=f_reg, clip_rect=clip_b)
+        _sk.draw_view_header(c, sx0 + mw_s * 0.5, sec_base_y - (64.0 if is_pile_cap else 52.0), f"MẶT CẮT 1-1 {fdn_lbl} {mk}", "1 : 25", f_bld, f_reg=f_reg, clip_rect=clip_b)
 
         # Numbered callout legend box 1..8 on bottom-right of card
         nx_leg = sx1 + 24.0
@@ -849,9 +882,19 @@ def render_stair_sections_sheet(
 ) -> None:
     del sdet
     st0 = (spec.get("stairs") or [{}])[0]
-    n_tot = int(st0.get("num_risers") or 21)
-    n1 = max(7, min(11, int(st0.get("flight1_risers") or (n_tot // 2))))
-    n2 = max(6, min(11, n_tot - n1))
+    st_sid = str(st0.get("storey_id") or "F1")
+    st_h_mm = next(
+        (float(s.get("height_mm") or 3400.0) for s in (spec.get("storeys") or []) if isinstance(s, dict) and str(s.get("id")) == st_sid),
+        3400.0,
+    )
+    st_rect = st0.get("rect_mm") or [0, 0, 2400, 3800]
+    st_w_mm = float(st0.get("width_mm") or (float(st_rect[2]) * 0.48) or 1100.0)
+    st_d_mm = float(st0.get("run_length_mm") or st_rect[3] or 3800.0)
+    n_tot = int(st0.get("num_risers") or st0.get("risers") or max(17, int(round(st_h_mm / 168.0))))
+    if n_tot % 2 == 0 and not (st0.get("num_risers") or st0.get("risers")):
+        n_tot += 1
+    n1 = max(7, min(12, int(st0.get("flight1_risers") or (n_tot // 2))))
+    n2 = max(6, min(12, n_tot - n1))
 
     top_y = _sk.WORK_Y1 - 24.0
     bot_y = _sk.WORK_Y0 + 8.0
@@ -888,13 +931,23 @@ def render_stair_sections_sheet(
         ],
         font_reg=f_reg, font_bld=f_bld, font_size=5.4, row_pad_y=1.8, max_lines_per_cell=1, min_row_h=12.5,
     )
+    n_long_bars = max(6, int(math.ceil(st_w_mm / 150.0))) * 2
+    n_land_bars = max(6, int(math.ceil((st_w_mm * 2.0) / 150.0)))
+    n_dist_bars = max(16, int(math.ceil(st_d_mm / 200.0)) * 2)
+    l_fl_mm = int(round(math.hypot(st_d_mm * 0.75, st_h_mm * 0.5) + 900.0))
+    l_ld_mm = int(round(st_w_mm * 2.0 + 300.0))
+    l_cap_mm = int(round(st_d_mm * 0.35 + 350.0))
+    l_kn_mm = int(round(st_d_mm * 0.45 + 400.0))
+    l_ft_mm = 1400
+    l_pb_mm = max(700, int(round(st_w_mm - 40.0)))
+    w12, w10, w8 = 0.888, 0.617, 0.395
     st_rows = [
-        {"cells": ["(1)", "Thép chịu lực dưới vế thang", "Ø12a150", "4,450", "16", "63.2"]},
-        {"cells": ["(2)", "Thép chịu lực dưới chiếu nghỉ", "Ø12a150", "2,850", "14", "35.4"]},
-        {"cells": ["(3)", "Thép mũ gối chiếu tới trên", "Ø10a150", "1,650", "16", "16.3"]},
-        {"cells": ["(4)", "Thép giao chéo góc gãy (>=30d)", "Ø12a150", "2,100", "16", "29.8"]},
-        {"cells": ["(5)", "Thép neo chân thang vào đà kiềng", "Ø10a150", "1,400", "16", "13.8"]},
-        {"cells": ["PB", "Thép phân bố ngang bản thang", "Ø8a200", "1,060", "44", "18.4"]},
+        {"cells": ["(1)", "Thép chịu lực dưới vế thang", "Ø12a150", f"{l_fl_mm:,}", str(n_long_bars), f"{(l_fl_mm / 1000.0) * n_long_bars * w12:.1f}"]},
+        {"cells": ["(2)", "Thép chịu lực dưới chiếu nghỉ", "Ø12a150", f"{l_ld_mm:,}", str(n_land_bars), f"{(l_ld_mm / 1000.0) * n_land_bars * w12:.1f}"]},
+        {"cells": ["(3)", "Thép mũ gối chiếu tới trên", "Ø10a150", f"{l_cap_mm:,}", str(n_long_bars), f"{(l_cap_mm / 1000.0) * n_long_bars * w10:.1f}"]},
+        {"cells": ["(4)", "Thép giao chéo góc gãy (>=30d)", "Ø12a150", f"{l_kn_mm:,}", str(n_long_bars), f"{(l_kn_mm / 1000.0) * n_long_bars * w12:.1f}"]},
+        {"cells": ["(5)", "Thép neo chân thang vào đà kiềng", "Ø10a150", f"{l_ft_mm:,}", str(n_long_bars), f"{(l_ft_mm / 1000.0) * n_long_bars * w10:.1f}"]},
+        {"cells": ["PB", "Thép phân bố ngang bản thang", "Ø8a200", f"{l_pb_mm:,}", str(n_dist_bars), f"{(l_pb_mm / 1000.0) * n_dist_bars * w8:.1f}"]},
     ]
     st_tbl.draw_rows_fit(c, lx + 8.0, sec_split - 34.0, bot_y + 6.0, st_rows)
 
@@ -1371,7 +1424,7 @@ def render_septic_rc_sheet(
     c.setFillColor(colors.white)
     c.setStrokeColor(colors.HexColor("#334155"))
     c.rect(rx, bot_y, rw, mid_y - bot_y, fill=1, stroke=1)
-    _sk.draw_text(c, rx + 10.0, mid_y - 16.0, "BẢNG THỐNG KÊ CỐT THÉP BỂ TỰ HOẠI (BT B20 CHỐNG THẤM B6)", f_bld, 6.6, color_hex=_sk.Palette.ACCENT_BLUE, region="work", clip_rect=clip_br)
+    _sk.draw_text(c, rx + 10.0, mid_y - 16.0, f"BẢNG THỐNG KÊ CỐT THÉP BỂ TỰ HOẠI (BT {sdet.get('concrete_grade', 'B25')} CHỐNG THẤM B6)", f_bld, 6.6, color_hex=_sk.Palette.ACCENT_BLUE, region="work", clip_rect=clip_br)
     sep_tbl = _sk.VectorTable(
         [
             _sk.TableColumn("SH", 34.0, "center"),

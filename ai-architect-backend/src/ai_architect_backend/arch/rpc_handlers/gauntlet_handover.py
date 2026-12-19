@@ -161,6 +161,29 @@ def _audit_references(args: dict[str, Any], _emit_progress: ProgressFn) -> dict[
         return {"ok": True, "feasibilityReport": rep or {"has_conflicts": False, "contradictions": []}}
 
 
+def _concept_consult(args: dict[str, Any], _emit_progress: ProgressFn) -> dict[str, Any]:
+    from .. import concept_consultant_agent
+
+    pdir = str(args.get("project_dir") or "").strip() or None
+    if pdir and not os.path.isdir(pdir):
+        pdir = None
+    return concept_consultant_agent.consult_concept_with_llm(
+        user_message=str(args.get("user_message") or args.get("userMessage") or args.get("message") or ""),
+        phase=str(args.get("phase") or "auto"),
+        current_phase=str(args.get("current_phase") or args.get("currentPhase") or "exterior"),
+        room_id=str(args.get("room_id") or args.get("roomId") or "living"),
+        requirements=args.get("requirements") if isinstance(args.get("requirements"), dict) else {},
+        exterior=args.get("exterior") if isinstance(args.get("exterior"), dict) else {},
+        interior=args.get("interior") if isinstance(args.get("interior"), dict) else {},
+        reference_images=args.get("reference_images") or args.get("referenceImages") or [],
+        base_image_data_url=args.get("base_image_data_url") or args.get("baseImageDataUrl") or None,
+        chat_history=args.get("chat_history") or args.get("chatHistory") or [],
+        project_dir=pdir,
+        generate_visual=bool(args.get("generate_visual", args.get("generateVisual", True))),
+        timeout_s=int(args.get("timeout_s") or 45),
+    )
+
+
 def _consult_2d_concept(args: dict[str, Any], _emit_progress: ProgressFn) -> dict[str, Any]:
     from .. import consultant_2d_agent
 
@@ -483,22 +506,26 @@ def _dossier_sovereign_status(args: dict[str, Any], _emit_progress: ProgressFn) 
     )
 
 
-def _dossier_targeted_refine(args: dict[str, Any], _emit_progress: ProgressFn) -> dict[str, Any]:
+def _dossier_targeted_refine(args: dict[str, Any], emit_progress: ProgressFn) -> dict[str, Any]:
     from ..dossier import sovereign_dossier_studio
 
     pdir = os.path.abspath(str(args.get("project_dir") or ""))
     if not pdir or not os.path.isdir(pdir):
         raise ValueError("Invalid project_dir for dossier_targeted_refine")
-    return sovereign_dossier_studio.run_sovereign_dossier_targeted_refine(
+    sheet_code = str(args.get("sheet_code") or "")
+    emit_progress("dossier_targeted_refine", 18, f"Đang phân tích & tinh chỉnh bản vẽ {sheet_code or 'hồ sơ'}...")
+    res = sovereign_dossier_studio.run_sovereign_dossier_targeted_refine(
         pdir,
         str(args.get("rev") or "rev1"),
-        sheet_code=str(args.get("sheet_code") or ""),
+        sheet_code=sheet_code,
         instruction=str(args.get("instruction") or ""),
         discipline=args.get("discipline"),
         enable_vlm=bool(args.get("enable_vlm", True)),
         provider=str(args.get("provider") or "auto"),
         model=str(args.get("model") or "auto"),
     )
+    emit_progress("dossier_targeted_refine", 95, f"Đã hoàn tất tinh chỉnh bản vẽ {sheet_code or 'hồ sơ'}.")
+    return res
 
 
 def _dossier_visual_audit(args: dict[str, Any], _emit_progress: ProgressFn) -> dict[str, Any]:
@@ -550,6 +577,7 @@ HANDLERS = {
     "sovereign_resume_info": _sovereign_resume_info,
     "sovereign_targeted_refine": _sovereign_targeted_refine,
     "audit_references": _audit_references,
+    "concept_consult": _concept_consult,
     "consult_2d_concept": _consult_2d_concept,
     "save_feasibility_decision": _save_feasibility_decision,
     "audit_construction_readiness": _audit_construction_readiness,

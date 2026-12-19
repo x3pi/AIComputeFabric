@@ -69,12 +69,16 @@ def _draw_curved_switch_spline(c, p1: tuple[float, float], p2: tuple[float, floa
 
 
 def _render_e101_single_line(c, spec: dict[str, Any], f_reg: str, f_bld: str) -> None:
+    from ..dossier.dossier_standard import derive_project_dossier_profile
+
+    prof = derive_project_dossier_profile(spec)
+    is_1p = prof["elec_phases"] == 1
     esch = spec.get("elec_schedule") or {}
     panels = esch.get("panels") or []
     roof_p = esch.get("roof_panel") or {}
     draw_mep_title_block(
         c, spec, "E101",
-        "SƠ ĐỒ NGUYÊN LÝ CẤP ĐIỆN\n& CÂN BẰNG PHA TỦ ĐIỆN TỔNG",
+        "SƠ ĐỒ NGUYÊN LÝ CẤP ĐIỆN\n& PHỤ TẢI TỔNG (1 PHA 220V)" if is_1p else "SƠ ĐỒ NGUYÊN LÝ CẤP ĐIỆN\n& CÂN BẰNG PHA TỦ ĐIỆN TỔNG",
         "Sơ đồ", f_reg, f_bld, "PHẦN ĐIỆN (TCVN 9206)"
     )
 
@@ -97,16 +101,19 @@ def _render_e101_single_line(c, spec: dict[str, Any], f_reg: str, f_bld: str) ->
     c.setLineWidth(1.2)
     c.rect(msb_x0, msb_y - 22.0, msb_w, 44.0, fill=1, stroke=1)
     msb_clip = (msb_x0 + 4.0, msb_y - 22.0, msb_x0 + msb_w - 4.0, msb_y + 22.0)
+    msb_hdr = "TỦ ĐIỆN TỔNG MSB-MAIN (1P 220V - 50Hz)" if is_1p else "TỦ ĐIỆN TỔNG MSB-MAIN (3P 380/220V)"
+    def_brk = "MCB 2P-63A" if is_1p else "MCCB 3P-80A"
+    def_fdr = "Cu/XLPE 2x16+E16 mm²" if is_1p else "Cu/XLPE/PVC 4x25+E16"
     _sk.draw_centred_text(
-        c, msb_cx, msb_y + 7.0, "TỦ ĐIỆN TỔNG MSB-MAIN (3P 380/220V)", f_bld, 8.2,
+        c, msb_cx, msb_y + 7.0, msb_hdr, f_bld, 8.2,
         color_hex="#991B1B", region="work", clip_rect=msb_clip, max_w=msb_w - 16.0, auto_shrink=True,
     )
     _sk.draw_centred_text(
-        c, msb_cx, msb_y - 5.0, f"{esch.get('msb_main_breaker', 'MCCB 3P-80A')} · SPD Type 2 40kA", f_reg, 6.8,
+        c, msb_cx, msb_y - 5.0, f"{esch.get('msb_main_breaker', def_brk)} · SPD Type 2 40kA", f_reg, 6.8,
         color_hex="#0F172A", region="work", clip_rect=msb_clip, max_w=msb_w - 16.0, auto_shrink=True,
     )
     _sk.draw_centred_text(
-        c, msb_cx, msb_y - 16.0, f"Nguồn cấp: {esch.get('incoming_feeder', 'Cu/XLPE/PVC 4x25+E16')} · R_tiếp địa <= 4 Ohm", f_reg, 6.8,
+        c, msb_cx, msb_y - 16.0, f"Nguồn cấp: {esch.get('incoming_feeder', def_fdr)} · R_tiếp địa <= 4 Ohm", f_reg, 6.8,
         color_hex="#0F172A", region="work", clip_rect=msb_clip, max_w=msb_w - 16.0, auto_shrink=True,
     )
 
@@ -156,11 +163,11 @@ def _render_e101_single_line(c, spec: dict[str, Any], f_reg: str, f_bld: str) ->
         for ci, cr in enumerate((db.get("circuits") or [])[:4]):
             _sk.draw_text(
                 c, dx - box_w * 0.5 + 5.0, box_y + 46.0 - ci * 12.0,
-                f"• {cr['circuit_id']}: {cr['power_w']}W ({cr.get('phase', 'L1')})", f_reg, 5.9,
+                f"• {cr['circuit_id']}: {cr['power_w']}W ({'1P' if is_1p else cr.get('phase', 'L1')})", f_reg, 5.9,
                 color_hex="#0F172A", region="work", clip_rect=db_clip, max_w=box_w - 10.0, auto_shrink=True,
             )
 
-    # Bottom-Left: 3-Phase Load Balance Bars + Technical Summary
+    # Bottom-Left: Phase Load Bars + Technical Summary
     bl_w = 430.0
     c.setFillColor(colors.white)
     c.setStrokeColor(colors.HexColor("#334155"))
@@ -169,36 +176,61 @@ def _render_e101_single_line(c, spec: dict[str, Any], f_reg: str, f_bld: str) ->
     c.rect(WORK_X0, WORK_Y0 + 354.0, bl_w, 22.0, fill=1, stroke=0)
     c.setFillColor(colors.white)
     c.setFont(f_bld, 8.0)
-    c.drawString(WORK_X0 + 10.0, WORK_Y0 + 361.0, "2. CÂN BẰNG TẢI 3 PHA (L1 / L2 / L3) & THÔNG SỐ TỔNG")
+    c.drawString(
+        WORK_X0 + 10.0, WORK_Y0 + 361.0,
+        "2. DÒNG TẢI CẤP ĐIỆN 1 PHA (220V - 50Hz) & THÔNG SỐ TỔNG" if is_1p else "2. CÂN BẰNG TẢI 3 PHA (L1 / L2 / L3) & THÔNG SỐ TỔNG",
+    )
 
     pb = esch.get("phase_balance") or {"i_l1_a": 10.0, "i_l2_a": 10.0, "i_l3_a": 10.0, "imbalance_pct": 0.0, "balanced": True}
-    max_ia = max(1.0, float(pb.get("i_l1_a") or 1.0), float(pb.get("i_l2_a") or 1.0), float(pb.get("i_l3_a") or 1.0))
-    for pi, (plbl, ival, pcol) in enumerate((
-        ("Pha L1", float(pb.get("i_l1_a") or 0.0), "#DC2626"),
-        ("Pha L2", float(pb.get("i_l2_a") or 0.0), "#D97706"),
-        ("Pha L3", float(pb.get("i_l3_a") or 0.0), "#0284C7"),
-    )):
-        py = WORK_Y0 + 314.0 - pi * 34.0
-        bw = max(10.0, (ival / max_ia) * 260.0)
+    i_design_val = esch.get("design_current_a", esch.get("design_current_3p_a", esch.get("i_calc_3p_a", 0)))
+    k_dt_val = esch.get("simultaneity_ks", esch.get("k_dt_global", 0.72))
+    if is_1p:
+        i1_bar = max(1.0, float(i_design_val or pb.get("i_l1_a") or 1.0))
+        py = WORK_Y0 + 306.0
         c.setFillColor(colors.HexColor("#0F172A"))
         c.setFont(f_bld, 7.2)
-        c.drawString(WORK_X0 + 14.0, py + 5.0, plbl)
-        c.setFillColor(colors.HexColor(pcol))
-        c.rect(WORK_X0 + 68.0, py, bw, 16.0, fill=1, stroke=0)
+        c.drawString(WORK_X0 + 14.0, py + 5.0, "Pha L (220V)")
+        c.setFillColor(colors.HexColor("#DC2626"))
+        c.rect(WORK_X0 + 82.0, py, 240.0, 18.0, fill=1, stroke=0)
         c.setFillColor(colors.HexColor("#0F172A"))
-        c.drawString(WORK_X0 + 76.0 + bw, py + 5.0, f"{ival:.1f} A")
+        c.drawString(WORK_X0 + 330.0, py + 5.0, f"{i1_bar:.1f} A")
+        c.setFont(f_reg, 6.6)
+        c.drawString(WORK_X0 + 14.0, py - 24.0, "Hệ thống 1 Pha 2 Dây + PE độc lập (TN-S) — không phát sinh lệch pha L1/L2/L3.")
+        notes = [
+            f"• Tổng công suất lắp đặt: {esch.get('total_installed_kw', 0)} kW | Công suất tính toán: {esch.get('total_calc_kw', 0)} kW",
+            f"• Dòng tính toán tổng 1P: {i_design_val} A (U = 220V, cosφ = {esch.get('cos_phi', 0.88)}, K_đt = {k_dt_val})",
+            f"• Nguồn cấp: {esch.get('supply_system', '1 Pha 2 Dây 220V - 50Hz, nối đất TN-S')}",
+            "• Tất cả các lộ ổ cắm, bình nóng lạnh WC & khu ẩm ướt dùng RCBO chống giật 30mA.",
+            "• Cáp trục & nhánh đi trong ống PVC chống cháy âm tường/trần (cách ống nước >= 300mm).",
+            "• Sụt áp nhánh chiếu sáng <= 3,0%; động lực/ổ cắm <= 5,0% theo TCVN 9206:2012.",
+            "• Tiếp địa an toàn hệ TN-S riêng với tiếp địa chống sét (hoặc đẳng thế R <= 4 Ohm).",
+        ]
+    else:
+        max_ia = max(1.0, float(pb.get("i_l1_a") or 1.0), float(pb.get("i_l2_a") or 1.0), float(pb.get("i_l3_a") or 1.0))
+        for pi, (plbl, ival, pcol) in enumerate((
+            ("Pha L1", float(pb.get("i_l1_a") or 0.0), "#DC2626"),
+            ("Pha L2", float(pb.get("i_l2_a") or 0.0), "#D97706"),
+            ("Pha L3", float(pb.get("i_l3_a") or 0.0), "#0284C7"),
+        )):
+            py = WORK_Y0 + 314.0 - pi * 34.0
+            bw = max(10.0, (ival / max_ia) * 260.0)
+            c.setFillColor(colors.HexColor("#0F172A"))
+            c.setFont(f_bld, 7.2)
+            c.drawString(WORK_X0 + 14.0, py + 5.0, plbl)
+            c.setFillColor(colors.HexColor(pcol))
+            c.rect(WORK_X0 + 68.0, py, bw, 16.0, fill=1, stroke=0)
+            c.setFillColor(colors.HexColor("#0F172A"))
+            c.drawString(WORK_X0 + 76.0 + bw, py + 5.0, f"{ival:.1f} A")
 
-    i3p_val = esch.get("design_current_3p_a", esch.get("i_calc_3p_a", 0))
-    k_dt_val = esch.get("simultaneity_ks", esch.get("k_dt_global", 0.72))
-    notes = [
-        f"• Tổng công suất lắp đặt: {esch.get('total_installed_kw', 0)} kW | Công suất tính toán: {esch.get('total_calc_kw', 0)} kW",
-        f"• Dòng tính toán tổng 3P: {i3p_val} A (cosφ = {esch.get('cos_phi', 0.88)}, K_đt = {k_dt_val})",
-        f"• Độ lệch pha lớn nhất: {pb.get('imbalance_pct', 0)}% ({'ĐẠT CHUẨN <= 15%' if pb.get('balanced', True) else 'CẦN CÂN PHA LẠI'})",
-        "• Tất cả các lộ ổ cắm, bình nóng lạnh WC & khu ẩm ướt dùng RCBO chống giật 30mA.",
-        "• Cáp trục & nhánh đi trong ống PVC chống cháy âm tường/trần (cách ống nước >= 300mm).",
-        "• Sụt áp nhánh chiếu sáng <= 3,0%; động lực/ổ cắm <= 5,0% theo TCVN 9206:2012.",
-        "• Tiếp địa an toàn hệ TN-S riêng với tiếp địa chống sét (hoặc đẳng thế R <= 4 Ohm).",
-    ]
+        notes = [
+            f"• Tổng công suất lắp đặt: {esch.get('total_installed_kw', 0)} kW | Công suất tính toán: {esch.get('total_calc_kw', 0)} kW",
+            f"• Dòng tính toán tổng 3P: {i_design_val} A (cosφ = {esch.get('cos_phi', 0.88)}, K_đt = {k_dt_val})",
+            f"• Độ lệch pha lớn nhất: {pb.get('imbalance_pct', 0)}% ({'ĐẠT CHUẨN <= 15%' if pb.get('balanced', True) else 'CẦN CÂN PHA LẠI'})",
+            "• Tất cả các lộ ổ cắm, bình nóng lạnh WC & khu ẩm ướt dùng RCBO chống giật 30mA.",
+            "• Cáp trục & nhánh đi trong ống PVC chống cháy âm tường/trần (cách ống nước >= 300mm).",
+            "• Sụt áp nhánh chiếu sáng <= 3,0%; động lực/ổ cắm <= 5,0% theo TCVN 9206:2012.",
+            "• Tiếp địa an toàn hệ TN-S riêng với tiếp địa chống sét (hoặc đẳng thế R <= 4 Ohm).",
+        ]
     bl_clip = (WORK_X0 + 4.0, WORK_Y0 + 4.0, WORK_X0 + bl_w - 4.0, WORK_Y0 + 215.0)
     for ni, nt in enumerate(notes):
         _sk.draw_text(

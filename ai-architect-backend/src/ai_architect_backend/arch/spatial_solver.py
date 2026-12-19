@@ -561,6 +561,10 @@ def _step_down_candidates(sku: str) -> list[str]:
         return ["FURN-BED-QUEEN-1600", "FURN-BED-SINGLE-1200"]
     if s == "FURN-WARDROBE-GLASS-2400":
         return ["FURN-WARDROBE-GLASS-2400", "FURN-WARDROBE-1600"]
+    if s == "FURN-SOFA-LIVING-SET":
+        return ["FURN-SOFA-LIVING-SET", "FURN-LOBBY-LOUNGE-SET", "FURN-TEA-LOWTABLE-6SEAT"]
+    if s == "FURN-LOBBY-LOUNGE-SET":
+        return ["FURN-LOBBY-LOUNGE-SET", "FURN-TEA-LOWTABLE-6SEAT"]
     if s == "FURN-DINING-TABLE-8SEAT":
         return ["FURN-DINING-TABLE-8SEAT", "FURN-DINING-TABLE-4SEAT"]
     if s == "FURN-VIP-ROUND-10SEAT":
@@ -1037,7 +1041,7 @@ def solve_room_furniture_layout(
         fam_r = bim_families.get_family(req_sku, cat_items)
         sub_r = str(fam_r.get("subtype") or "")
         su_r = str(req_sku or "").upper()
-        wall_mount = fam_r.get("wall_mount") == "back" and "ISLAND" not in su_r and "SOFA" not in su_r and "ARMCHAIR" not in su_r
+        wall_mount = fam_r.get("wall_mount") == "back" and "ISLAND" not in su_r and "ARMCHAIR" not in su_r
         if sub_r == "kitchen" and "ISLAND" not in su_r:
             aisle_req = 800.0
         elif "ISLAND" in su_r:

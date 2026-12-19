@@ -13,7 +13,7 @@ import json
 import os
 from typing import Any
 
-from .dossier_standard import get_required_dossier_checklist
+from .dossier_standard import derive_project_dossier_profile, get_required_dossier_checklist
 
 
 def _read_json(path: str, default: Any = None) -> Any:
@@ -55,40 +55,54 @@ def run_cross_discipline_arbitration(
         chk = _read_json(os.path.join(rdir, "build", "check_report.json"), {}) or {}
 
     checklist = get_required_dossier_checklist(spec)
+    prof = derive_project_dossier_profile(spec)
     conflicts: list[dict[str, Any]] = []
     ai_fixable: list[dict[str, Any]] = []
     engineer_holds: list[dict[str, Any]] = []
     impacted_discs: set[str] = set()
 
-    # 1. KT <-> KC storey & roof system sync
-    ext = spec.get("exterior") or {}
-    roof_kind = str(ext.get("roofKind") or "flat").lower()
-    roof_type = str(ext.get("roofType") or "").lower()
-    is_pitched_or_steel = roof_kind in ("pitched", "gable", "hip", "thai", "nhat", "slope") or any(
-        k in roof_type for k in ("tôn", "ngói", "thép", "thái", "nhật", "pitched")
-    )
+    # 1. KT <-> KC storey, stair & roof system sync
+    kt_plan = ((agent_results or {}).get("KT") or {}).get("sheet_plan") or []
     kc_plan = ((agent_results or {}).get("KC") or {}).get("sheet_plan") or []
-    if kc_plan and is_pitched_or_steel:
+    if kc_plan:
         kc_kinds = {str(p.get("kind") or "") for p in kc_plan if isinstance(p, dict)}
-        if "STEEL_TRUSS" not in kc_kinds and "ROOF_SLAB" not in kc_kinds and "SLAB_PLAN" not in kc_kinds:
+        roof_ok = (
+            ("ROOF_STEEL_PLAN" in kc_kinds and "ROOF_STEEL_DETAILS" in kc_kinds)
+            if prof["is_steel_roof"]
+            else ("ROOF_FLAT_RC" in kc_kinds)
+        )
+        if not roof_ok:
             c = {
                 "id": "kt_kc_roof_sync",
                 "disciplines": ["KT", "KC"],
                 "severity": "warning",
                 "ai_fixable": True,
-                "message": "Mặt bằng mái dốc/khung thép trên KT chưa phản ánh đủ kết cấu mái tương ứng ở KC.",
+                "message": "Hệ kết cấu mái trên KC chưa khớp loại mái thực tế của công trình trên KT.",
             }
             conflicts.append(c)
             ai_fixable.append(c)
             impacted_discs.update(["KT", "KC"])
+        if kt_plan:
+            kt_kinds = {str(p.get("kind") or "") for p in kt_plan if isinstance(p, dict)}
+            if ("STAIR_PLAN" in kt_kinds) != ("STAIR_PLAN" in kc_kinds):
+                c = {
+                    "id": "kt_kc_stair_sync",
+                    "disciplines": ["KT", "KC"],
+                    "severity": "critical",
+                    "ai_fixable": True,
+                    "message": "Bộ KT và KC không đồng nhất về sự hiện diện của hạng mục Cầu thang.",
+                }
+                conflicts.append(c)
+                ai_fixable.append(c)
+                impacted_discs.update(["KT", "KC"])
 
     # 2. KC <-> MEP engineering caches & clash sync
     disk_spec = _read_json(os.path.join(rdir, "design_spec.json"), {}) or {}
     cache_src = spec if substrate is not None else (disk_spec if disk_spec else spec)
-    missing_caches: list[str] = []
-    for k in ("structural_detailing", "prelim_rebar_bbs", "hvac_system", "elec_calc_report", "plumbing_hydraulic_report"):
-        if not cache_src.get(k):
-            missing_caches.append(k)
+    req_caches = ["structural_detailing", "prelim_rebar_bbs", "elec_calc_report", "plumbing_hydraulic_report"]
+    if prof["has_hvac"]:
+        req_caches.append("hvac_system")
+    missing_caches: list[str] = [k for k in req_caches if not cache_src.get(k)]
     if missing_caches:
         c = {
             "id": "missing_engineering_caches",
@@ -219,12 +233,13 @@ def apply_safe_arbitration_sync(
     impacted: set[str] = set()
 
     spec, spath = E.load_spec(pdir, rev)
+    prof_sync = derive_project_dossier_profile(spec)
+    req_sync_caches = ["structural_detailing", "prelim_rebar_bbs", "elec_calc_report", "plumbing_hydraulic_report"]
+    if prof_sync["has_hvac"]:
+        req_sync_caches.append("hvac_system")
     spec_changed = False
 
-    if "missing_engineering_caches" in fix_ids or any(
-        not spec.get(k)
-        for k in ("structural_detailing", "prelim_rebar_bbs", "hvac_system", "elec_calc_report", "plumbing_hydraulic_report")
-    ):
+    if "missing_engineering_caches" in fix_ids or any(not spec.get(k) for k in req_sync_caches):
         spec = hydrate_arch_finishes(spec)
         if not spec.get("structural_detailing"):
             struct_detailing.compute_structural_detailing(spec)
@@ -232,7 +247,7 @@ def apply_safe_arbitration_sync(
         if not spec.get("prelim_rebar_bbs"):
             spec["prelim_rebar_bbs"] = rebar_bbs.compute_prelim_rebar_bbs(spec)
             impacted.add("KC")
-        if not spec.get("hvac_system"):
+        if prof_sync["has_hvac"] and not spec.get("hvac_system"):
             spec = hvac_router.route_building_hvac(spec)
             impacted.add("MEP")
         if not spec.get("elec_calc_report"):

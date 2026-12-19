@@ -3,7 +3,12 @@ from __future__ import annotations
 
 from .dossier_arbitrator import apply_safe_arbitration_sync, run_cross_discipline_arbitration
 from .dossier_benchmark_grader import grade_dossier_package
-from .dossier_standard import VN_DOSSIER_STANDARD_V1
+from .dossier_standard import (
+    VN_DOSSIER_STANDARD_V1,
+    derive_project_dossier_profile,
+    resolve_expected_sheet_kinds,
+    resolve_forbidden_phantom_sheet_kinds,
+)
 from .parallel_agents import run_parallel_dossier_agents
 from .sovereign_dossier_studio import (
     get_sovereign_dossier_status,

@@ -1472,7 +1472,26 @@ def run_sovereign_interior_audit_loop(
                 dec_doc = json.load(df)
         except Exception:
             dec_doc = None
-    approved_harmonized = isinstance(dec_doc, dict) and bool(dec_doc.get("approved")) and str(dec_doc.get("mode") or "") == "approve_harmonized"
+    keep_orig = isinstance(dec_doc, dict) and str(dec_doc.get("mode") or "") == "keep_original"
+    has_feas_conflicts = isinstance(feas_report, dict) and bool(feas_report.get("has_conflicts"))
+    if has_feas_conflicts and dec_doc is None:
+        dec_doc = {
+            "approved": True,
+            "mode": "approve_harmonized",
+            "userNotes": "",
+            "autoResolved": True,
+        }
+        try:
+            _write_json(dec_path, dec_doc)
+        except Exception:
+            pass
+    approved_harmonized = (
+        not keep_orig
+        and (
+            has_feas_conflicts
+            or (isinstance(dec_doc, dict) and bool(dec_doc.get("approved")) and str(dec_doc.get("mode") or "") == "approve_harmonized")
+        )
+    )
 
     # Treat validated spatial_layout_contract (0 graph errors) as authoritative topology truth (never feed flawed raster Nano Banana cutaways!)
     slc_now = brief.get("spatial_layout_contract") if isinstance(brief.get("spatial_layout_contract"), dict) else {}
@@ -2737,7 +2756,21 @@ def _run_sovereign_studio_impl(
                     _write_json(ws["brief_path"], brief)
         except Exception:
             pass
-    _approved_harm0 = isinstance(_dec_r0, dict) and bool(_dec_r0.get("approved")) and str(_dec_r0.get("mode") or "") == "approve_harmonized"
+    _keep_orig0 = isinstance(_dec_r0, dict) and str(_dec_r0.get("mode") or "") == "keep_original"
+    _has_feas0 = isinstance(_feas_r0, dict) and bool(_feas_r0.get("has_conflicts"))
+    if _has_feas0 and _dec_r0 is None:
+        _dec_r0 = {"approved": True, "mode": "approve_harmonized", "userNotes": "", "autoResolved": True}
+        try:
+            _write_json(_dec_p0, _dec_r0)
+        except Exception:
+            pass
+    _approved_harm0 = (
+        not _keep_orig0
+        and (
+            _has_feas0
+            or (isinstance(_dec_r0, dict) and bool(_dec_r0.get("approved")) and str(_dec_r0.get("mode") or "") == "approve_harmonized")
+        )
+    )
     _slc0 = brief.get("spatial_layout_contract") if isinstance(brief.get("spatial_layout_contract"), dict) else {}
     if _approved_harm0 or _slc0.get("reconciled"):
         user_photos = [

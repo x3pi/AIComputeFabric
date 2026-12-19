@@ -2120,9 +2120,10 @@ def render_single_arch_sheet_item(
             plans_w = _sk.WORK_W - legend_w - 10.0
             n_rows_c = 1 if n_occ_c <= 3 else (2 if n_occ_c <= 6 else 3)
             n_cols_c = max(1, math.ceil(n_occ_c / n_rows_c))
-            gap_cx, gap_cy = 10.0, 12.0
+            gap_cx = 10.0
+            gap_cy = 24.0 if n_rows_c > 1 else 12.0
             cw = (plans_w - max(0, n_cols_c - 1) * gap_cx) / n_cols_c
-            avail_h_tot = _sk.WORK_H - 28.0
+            avail_h_tot = _sk.WORK_H - 24.0
             ch = (avail_h_tot - max(0, n_rows_c - 1) * gap_cy) / n_rows_c
 
             def _color_meta(sp_kind: str) -> tuple[str, str]:
