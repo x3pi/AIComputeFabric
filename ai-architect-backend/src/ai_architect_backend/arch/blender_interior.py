@@ -393,6 +393,24 @@ def build_bespoke_fixture_3d(bpy, Euler, fx: dict, imats: dict, base_mats: dict,
                     cyl_loc(f"StoolLeg_{si}_{lx_s}_{ly_s}", sx_b + lx_s, ly_s, 0.31, 0.016, 0.62, imats["wood_sec"], verts=10)
         return True
 
+    if "DINING-TABLE-4SEAT" in sku or "DINING-TABLE-6SEAT" in sku:
+        is_6 = "6SEAT" in sku
+        tw = 1.65 if is_6 else 1.24
+        td = 0.86 if is_6 else 0.78
+        box_loc("TableTop", 0.0, 0.0, 0.74, tw, td, 0.045, imats["wood_pri"], bev=0.018)
+        for lx_t in (-tw * 0.39, tw * 0.39):
+            for ly_t in (-td * 0.34, td * 0.34):
+                box_loc(f"Leg_{lx_t:.2f}_{ly_t:.2f}", lx_t, ly_t, 0.36, 0.055, 0.055, 0.72, imats["wood_sec"], bev=0.008)
+        xs_c = (-0.54, 0.0, 0.54) if is_6 else (-0.34, 0.34)
+        for ci, cx_c in enumerate(() if fx.get("_design_chairs") else xs_c):
+            for side_s, sy_c in (("F", -(td * 0.5 + 0.16)), ("B", td * 0.5 + 0.16)):
+                box_loc(f"ChSeat_{side_s}_{ci}", cx_c, sy_c, 0.45, 0.42, 0.40, 0.065, imats["upholstery"], bev=0.020)
+                back_y = sy_c - 0.17 if side_s == "F" else sy_c + 0.17
+                box_loc(f"ChBack_{side_s}_{ci}", cx_c, back_y, 0.68, 0.42, 0.055, 0.36, imats["wood_pri"], bev=0.016)
+                for lx_c in (-0.16, 0.16):
+                    cyl_loc(f"ChLeg_{side_s}_{ci}_{lx_c}", cx_c + lx_c, sy_c, 0.22, 0.015, 0.44, imats["wood_sec"], verts=10)
+        return True
+
     if "DINING-TABLE-8SEAT" in sku:
         box_loc("TableTop", 0.0, 0.0, 0.74, 2.20, 0.96, 0.05, imats["wood_pri"], bev=0.022)
         for lx_t in (-0.86, 0.86):
@@ -436,23 +454,24 @@ def build_bespoke_fixture_3d(bpy, Euler, fx: dict, imats: dict, base_mats: dict,
         return True
 
     if "SAN-TOILET" in sku:
-        cyl_loc("Bowl", 0.0, 0.10, 0.21, 0.19, 0.42, base_mats["ceramic_white"], verts=22)
-        box_loc("Tank", 0.0, -0.22, 0.42, 0.38, 0.18, 0.72, base_mats["ceramic_white"], bev=0.025)
+        # Match cad_symbols_2d.py: rot=0 -> cistern tank at +Y (back wall), bowl facing -Y
+        cyl_loc("Bowl", 0.0, -0.10, 0.21, 0.19, 0.42, base_mats["ceramic_white"], verts=22)
+        box_loc("Tank", 0.0, 0.22, 0.42, 0.38, 0.18, 0.72, base_mats["ceramic_white"], bev=0.025)
         return True
 
     if "SAN-BASIN-CABINET" in sku:
         box_loc("VanityCab", 0.0, 0.0, 0.52, 0.72, 0.48, 0.48, imats["wood_pri"], bev=0.015)
         box_loc("StoneTop", 0.0, 0.0, 0.78, 0.75, 0.50, 0.035, imats["stone_acc"], bev=0.008)
-        cyl_loc("VesselBasin", 0.0, 0.02, 0.86, 0.19, 0.13, base_mats["ceramic_white"], verts=24)
-        # Round Ø700mm backlit LED anti-fog mirror!
-        wx_m, wy_m = _local_to_world(px, py, 0.0, -0.23, rot_rad)
+        cyl_loc("VesselBasin", 0.0, -0.02, 0.86, 0.19, 0.13, base_mats["ceramic_white"], verts=24)
+        # Round Ø700mm backlit LED anti-fog mirror on back (+Y) wall side when rot=0!
+        wx_m, wy_m = _local_to_world(px, py, 0.0, 0.23, rot_rad)
         _fops.primitive_cylinder_add(vertices=32, radius=0.36, depth=0.02, location=(wx_m, wy_m, pz + 1.42))
         halo = bpy.context.active_object
         halo.name = f"{fid}_MirrorHaloLED"
         halo.rotation_euler = Euler((math.radians(90.0), 0.0, rot_rad), "XYZ")
         halo.data.materials.append(imats["cove_warm"])
         link_col(halo, col_main)
-        wx_m2, wy_m2 = _local_to_world(px, py, 0.0, -0.215, rot_rad)
+        wx_m2, wy_m2 = _local_to_world(px, py, 0.0, 0.215, rot_rad)
         _fops.primitive_cylinder_add(vertices=32, radius=0.33, depth=0.02, location=(wx_m2, wy_m2, pz + 1.42))
         mir = bpy.context.active_object
         mir.name = f"{fid}_MirrorGlass"
@@ -461,10 +480,16 @@ def build_bespoke_fixture_3d(bpy, Euler, fx: dict, imats: dict, base_mats: dict,
         link_col(mir, col_main)
         return True
 
-    if "SHOWER-GLASS-PARTITION" in sku:
-        box_loc("GlassScreen", 0.0, 0.0, 1.02, 0.95, 0.014, 2.04, base_mats["clear_glass"], bev=0.002)
-        box_loc("FrameBar", 0.0, 0.0, 2.04, 0.96, 0.025, 0.025, imats["metal_trim"], bev=0.003)
-        cyl_loc("RainShowerHead", 0.0, -0.35, 2.15, 0.14, 0.02, imats["metal_trim"], verts=24)
+    if "SHOWER" in sku:
+        # Complete walk-in rain shower zone: raised stone curb, frameless tempered-glass screen, top chrome bar, riser pipe & overhead rain head
+        box_loc("ShowerCurbS", 0.0, 0.44, 0.035, 0.92, 0.06, 0.07, imats["stone_acc"], bev=0.006)
+        box_loc("ShowerCurbW", -0.44, 0.0, 0.035, 0.06, 0.92, 0.07, imats["stone_acc"], bev=0.006)
+        box_loc("GlassScreen", 0.0, 0.44, 1.05, 0.92, 0.014, 1.98, base_mats["clear_glass"], bev=0.002)
+        box_loc("FrameBar", 0.0, 0.44, 2.04, 0.94, 0.026, 0.026, imats["metal_trim"], bev=0.003)
+        cyl_loc("RiserPipe", 0.0, -0.36, 1.48, 0.014, 1.24, imats["metal_trim"], verts=12)
+        box_loc("MixerValve", 0.0, -0.36, 1.05, 0.22, 0.06, 0.08, imats["metal_trim"], bev=0.006)
+        box_loc("ShowerArm", 0.0, -0.22, 2.10, 0.024, 0.30, 0.024, imats["metal_trim"], bev=0.003)
+        cyl_loc("RainShowerHead", 0.0, -0.10, 2.07, 0.13, 0.02, imats["metal_trim"], verts=24)
         return True
 
     if "LIFT-HOME-GLASS" in sku:

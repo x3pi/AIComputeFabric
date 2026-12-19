@@ -2,9 +2,11 @@
 from __future__ import annotations
 
 import argparse
+import copy
 import json
 import math
 import os
+import shutil
 import sys
 from typing import Any
 
@@ -53,14 +55,14 @@ _CUTAWAY_FLOAT_SKIP_TOKS = (
     "light_pilaster", "light_arch", "walllamp", "rooftank", "solarheater",
     "pierlampframe", "piersconceframe", "lantern_frame", "cap", "dormer",
     "bim_pipe", "bim_eq_", "bim_conduit", "bim_mep",
+    "-cove_", "pendcord", "pendshade", "linearlamp", "wirel", "wirer",
+    "undercabled", "ctx_", "light_int-",
 )
 
-_XRAY_EXTRA_SKIP = (
+_XRAY_MEP_BG_SKIP = (
     "fac_pier", "land_pier", "gate", "fence", "lantern", "lamp_post", "courtyard",
-    "entry", "planter", "potted", "furniture", "sofa", "chair",
-    "table", "bed", "wardrobe", "desk", "cabinet", "island", "rug",
-    "chandelier", "pendant", "ceilbeam", "joist", "slat", "headboard",
-    "curtain", "dining", "mirror",
+    "entry", "planter", "potted", "rug", "chandelier", "pendant",
+    "ceilbeam", "joist", "slat", "curtain", "mirror",
 )
 
 
@@ -382,6 +384,91 @@ def _add_box_to_bm(bm: bmesh.types.BMesh, center: Vector, dims: Vector) -> None:
         v.co.z = v.co.z * dims.z + center.z
 
 
+def _add_sphere_to_bm(bm: bmesh.types.BMesh, center: Vector, radius: float, segs: int = 8) -> None:
+    res = bmesh.ops.create_icosphere(bm, subdivisions=1 if segs <= 8 else 2, radius=max(1e-3, float(radius)))
+    for v in res["verts"]:
+        v.co += center
+
+
+def _add_cyl_axis_to_bm(bm: bmesh.types.BMesh, center: Vector, radius: float, length: float, axis: str = "Z", segs: int = 16) -> None:
+    from mathutils import Matrix
+
+    res = bmesh.ops.create_cone(
+        bm,
+        cap_ends=True,
+        cap_tris=False,
+        segments=max(6, int(segs)),
+        radius1=max(1e-3, float(radius)),
+        radius2=max(1e-3, float(radius)),
+        depth=max(1e-3, float(length)),
+    )
+    ax = axis.upper()
+    rot_m = Matrix.Rotation(math.pi * 0.5, 3, "Y") if ax == "X" else (Matrix.Rotation(math.pi * 0.5, 3, "X") if ax == "Y" else None)
+    for v in res["verts"]:
+        if rot_m is not None:
+            v.co = rot_m @ v.co
+        v.co += center
+
+
+def _add_valve_to_bm(bm: bmesh.types.BMesh, center: Vector) -> None:
+    # Compact chrome angle valve within ~56mm envelope
+    _add_cyl_axis_to_bm(bm, center, 0.017, 0.044, axis="X", segs=10)
+    _add_cyl_axis_to_bm(bm, center + Vector((0.0, 0.0, 0.020)), 0.008, 0.024, axis="Z", segs=8)
+    _add_box_to_bm(bm, center + Vector((0.0, 0.0, 0.032)), Vector((0.048, 0.012, 0.009)))
+
+
+def _add_rooftank_to_bm(bm_inox: bmesh.types.BMesh, bm_frame: bmesh.types.BMesh, ctr: Vector, dims: Vector) -> None:
+    along_x = dims.x >= dims.y
+    length = max(0.55, dims.x if along_x else dims.y)
+    cross = max(0.40, min(dims.y if along_x else dims.x, dims.z))
+    rad = max(0.20, min(dims.x, dims.y, dims.z) * 0.40)
+    tank_c = ctr + Vector((0.0, 0.0, dims.z * 0.14))
+    _add_cyl_axis_to_bm(bm_inox, tank_c, rad, length * 0.94, axis="X" if along_x else "Y", segs=18)
+    # Top manhole cap + end stub flanges
+    _add_cyl_axis_to_bm(bm_inox, tank_c + Vector((0.0, 0.0, rad + 0.04)), min(0.18, rad * 0.36), 0.08, axis="Z", segs=12)
+    off_end = Vector((length * 0.48, 0.0, -rad * 0.45)) if along_x else Vector((0.0, length * 0.48, -rad * 0.45))
+    _add_cyl_axis_to_bm(bm_inox, tank_c + off_end, 0.04, 0.09, axis="X" if along_x else "Y", segs=10)
+    _add_cyl_axis_to_bm(bm_inox, tank_c - off_end, 0.04, 0.09, axis="X" if along_x else "Y", segs=10)
+    # 4 cradle legs below cylinder
+    z_bot = ctr.z - dims.z * 0.5
+    leg_h = max(0.16, (tank_c.z - rad * 0.6) - z_bot)
+    for sa in (-0.32, 0.32):
+        for sb in (-0.28, 0.28):
+            lx = length * sa if along_x else cross * sb
+            ly = cross * sb if along_x else length * sa
+            _add_box_to_bm(bm_frame, Vector((ctr.x + lx, ctr.y + ly, z_bot + leg_h * 0.5)), Vector((0.05, 0.05, leg_h)))
+    _add_box_to_bm(bm_frame, Vector((ctr.x, ctr.y, z_bot + 0.025)), Vector((dims.x * 0.85, dims.y * 0.85, 0.04)))
+
+
+def _add_solar_heater_to_bm(bm_inox: bmesh.types.BMesh, bm_glass: bmesh.types.BMesh, bm_frame: bmesh.types.BMesh, ctr: Vector, dims: Vector) -> None:
+    from mathutils import Matrix
+
+    tank_r = max(0.16, min(dims.y, dims.z) * 0.26)
+    z_bot = ctr.z - dims.z * 0.5
+    z_top = ctr.z + dims.z * 0.5
+    tank_c = Vector((ctr.x, ctr.y + dims.y * 0.26, z_top - tank_r - 0.02))
+    _add_cyl_axis_to_bm(bm_inox, tank_c, tank_r, max(0.70, dims.x * 0.94), axis="X", segs=18)
+    # 8 angled vacuum glass tubes
+    tilt = math.radians(-30.0)
+    rot_m = Matrix.Rotation(tilt, 3, "X")
+    tube_len = max(0.55, dims.y * 0.82)
+    tube_r = max(0.022, min(0.036, dims.x / 34.0))
+    n_tubes = 8
+    for ti in range(n_tubes):
+        tx = ctr.x + ((ti / (n_tubes - 1)) - 0.5) * dims.x * 0.82
+        tc = Vector((tx, ctr.y - dims.y * 0.06, ctr.z - dims.z * 0.04))
+        res = bmesh.ops.create_cone(bm_glass, cap_ends=True, cap_tris=False, segments=8, radius1=tube_r, radius2=tube_r, depth=tube_len)
+        for v in res["verts"]:
+            v.co = (Matrix.Rotation(math.pi * 0.5, 3, "X") @ v.co)
+            v.co = (rot_m @ v.co) + tc
+    # Steel A-frame legs
+    for sx in (-0.38, 0.38):
+        lx = ctr.x + dims.x * sx
+        _add_box_to_bm(bm_frame, Vector((lx, ctr.y + dims.y * 0.26, 0.5 * (z_bot + tank_c.z))), Vector((0.045, 0.045, max(0.25, tank_c.z - z_bot))))
+        _add_box_to_bm(bm_frame, Vector((lx, ctr.y - dims.y * 0.36, z_bot + 0.14)), Vector((0.045, 0.045, 0.28)))
+        _add_box_to_bm(bm_frame, Vector((lx, ctr.y, z_bot + 0.02)), Vector((0.045, dims.y * 0.78, 0.04)))
+
+
 def _make_mm_converter(brief: dict[str, Any]):
     bt = (brief.get("bim_core") or {}).get("bim_transform") or {}
     src_mid_x = 0.5 * (float(bt.get("srcMinX", 0.0)) + float(bt.get("srcMaxX", 9.0)))
@@ -415,8 +502,8 @@ def _finish_bm_obj(col, name: str, bm: bmesh.types.BMesh, mat) -> bpy.types.Obje
     return obj
 
 
-def _build_bim_mep_collections(spec: dict[str, Any], brief: dict[str, Any]) -> dict[str, Any]:
-    mm2bl = _make_mm_converter(brief)
+def _build_bim_mep_collections(spec: dict[str, Any], brief: dict[str, Any], *, mm2bl_override=None) -> dict[str, Any]:
+    mm2bl = mm2bl_override if mm2bl_override is not None else _make_mm_converter(brief)
 
     col_drain = bpy.data.collections.new("BIM_Dossier_Drainage")
     col_supply = bpy.data.collections.new("BIM_Dossier_Supply")
@@ -437,6 +524,8 @@ def _build_bim_mep_collections(spec: dict[str, Any], brief: dict[str, Any]) -> d
                 return key, hx, is_drain
         return "CW", "#1D4ED8", False
 
+    # Track endpoints per (is_drain, sys_key) bucket rounded to 10mm for clean molded elbows/tees
+    ep_counts: dict[tuple[bool, str], dict[tuple[int, int, int], list[Any]]] = {}
     for r in spec.get("mep_runs") or []:
         p1m, p2m = r.get("start_mm"), r.get("end_mm")
         if not p1m or not p2m:
@@ -445,8 +534,27 @@ def _build_bim_mep_collections(spec: dict[str, Any], brief: dict[str, Any]) -> d
         sys_colors[k] = hx
         target = bms_drain if is_dr else bms_supply
         bm = target.setdefault(k, bmesh.new())
-        rad = max(0.026 if is_dr else 0.021, float(r.get("diameter_mm") or 25.0) / 1200.0)
-        _add_tube_to_bm(bm, mm2bl(p1m[0], p1m[1], p1m[2] if len(p1m) > 2 else 0.0), mm2bl(p2m[0], p2m[1], p2m[2] if len(p2m) > 2 else 0.0), rad, segs=10)
+        rad = max(0.032 if is_dr else 0.028, float(r.get("diameter_mm") or 25.0) / 1100.0)
+        q1 = mm2bl(p1m[0], p1m[1], p1m[2] if len(p1m) > 2 else 0.0)
+        q2 = mm2bl(p2m[0], p2m[1], p2m[2] if len(p2m) > 2 else 0.0)
+        _add_tube_to_bm(bm, q1, q2, rad, segs=10)
+        bdict = ep_counts.setdefault((is_dr, k), {})
+        for qp in (q1, q2):
+            key_pt = (int(round(qp.x * 100)), int(round(qp.y * 100)), int(round(qp.z * 100)))
+            entry = bdict.get(key_pt)
+            if entry is None:
+                bdict[key_pt] = [1, rad, qp]
+            else:
+                entry[0] += 1
+                if rad > entry[1]:
+                    entry[1] = rad
+    for (is_dr, k), bdict in ep_counts.items():
+        bm = (bms_drain if is_dr else bms_supply).get(k)
+        if not bm:
+            continue
+        for cnt, mrad, qp in bdict.values():
+            if cnt >= 2:
+                _add_sphere_to_bm(bm, qp, mrad * 1.16, segs=8)
 
     # Clean chrome angle valves / mixer tees ONLY at actual routed ANGLE_VALVE rough-in positions
     bm_valves = bmesh.new()
@@ -454,26 +562,89 @@ def _build_bim_mep_collections(spec: dict[str, Any], brief: dict[str, Any]) -> d
         if str(ft.get("kind") or "").upper() == "ANGLE_VALVE":
             pm = ft.get("pos_mm") or []
             if len(pm) >= 3:
-                _add_box_to_bm(bm_valves, mm2bl(pm[0], pm[1], pm[2]), Vector((0.048, 0.048, 0.048)))
+                _add_valve_to_bm(bm_valves, mm2bl(pm[0], pm[1], pm[2]))
 
     for k, bm in bms_drain.items():
-        _finish_bm_obj(col_drain, f"DossierPipe_{k}", bm, _make_pbr_mat(f"Mat_Pipe_{k}", sys_colors[k], roughness=0.25))
+        _finish_bm_obj(col_drain, f"DossierPipe_{k}", bm, _make_pbr_mat(f"Mat_Pipe_{k}", sys_colors[k], roughness=0.25, emit_hex=sys_colors[k], emit_strength=0.18))
     for k, bm in bms_supply.items():
-        _finish_bm_obj(col_supply, f"DossierPipe_{k}", bm, _make_pbr_mat(f"Mat_Pipe_{k}", sys_colors[k], roughness=0.22))
+        _finish_bm_obj(col_supply, f"DossierPipe_{k}", bm, _make_pbr_mat(f"Mat_Pipe_{k}", sys_colors[k], roughness=0.22, emit_hex=sys_colors[k], emit_strength=0.22))
     _finish_bm_obj(col_supply, "Dossier_FixtureValves_Supply", bm_valves, _make_pbr_mat("Mat_ChromeValve", "#E2E8F0", roughness=0.18, metallic=0.88))
 
     bm_eq_dr, bm_eq_sup = bmesh.new(), bmesh.new()
+    bm_eq_inox, bm_eq_solar, bm_eq_frame, bm_eq_pump = bmesh.new(), bmesh.new(), bmesh.new(), bmesh.new()
     for eq in spec.get("mep_equipment") or []:
         pm = eq.get("pos_mm") or [0, 0, 0]
         sm = eq.get("size_mm") or [500, 500, 500]
         ctr = mm2bl(pm[0], pm[1], pm[2] if len(pm) > 2 else 0.0)
-        dims = Vector((float(sm[0]) / 1000.0, float(sm[1]) / 1000.0, float(sm[2]) / 1000.0))
+        dims = Vector((max(0.18, float(sm[0]) / 1000.0), max(0.18, float(sm[1]) / 1000.0), max(0.18, float(sm[2]) / 1000.0)))
         kind = str(eq.get("kind") or "").upper()
-        _add_box_to_bm(bm_eq_dr if kind in ("SEPTIC_TANK", "MANHOLE") else bm_eq_sup, ctr, dims)
+        if kind == "ROOF_TANK":
+            _add_rooftank_to_bm(bm_eq_inox, bm_eq_frame, ctr, dims)
+        elif kind == "SOLAR_HEATER":
+            _add_solar_heater_to_bm(bm_eq_inox, bm_eq_solar, bm_eq_frame, ctr, dims)
+        elif kind == "SEPTIC_TANK":
+            _add_box_to_bm(bm_eq_dr, ctr, dims)
+            # 2 baffle ribs + 2 raised manhole inspection collars
+            for fx_b in (-0.17, 0.17):
+                _add_box_to_bm(bm_eq_dr, ctr + Vector((dims.x * fx_b, 0.0, dims.z * 0.5 + 0.02)), Vector((0.05, dims.y * 0.96, 0.04)))
+            for fx_m in (-0.28, 0.28):
+                _add_cyl_axis_to_bm(bm_eq_frame, ctr + Vector((dims.x * fx_m, 0.0, dims.z * 0.5 + 0.05)), min(0.20, dims.y * 0.24), 0.10, axis="Z", segs=14)
+        elif kind == "MANHOLE":
+            r_mh = min(dims.x, dims.y) * 0.45
+            _add_cyl_axis_to_bm(bm_eq_dr, ctr, r_mh, dims.z, axis="Z", segs=14)
+            _add_cyl_axis_to_bm(bm_eq_frame, ctr + Vector((0.0, 0.0, dims.z * 0.5 + 0.03)), r_mh * 1.12, 0.06, axis="Z", segs=14)
+        elif kind == "UNDERGROUND_TANK":
+            _add_box_to_bm(bm_eq_sup, ctr, dims)
+            _add_cyl_axis_to_bm(bm_eq_frame, ctr + Vector((0.0, 0.0, dims.z * 0.5 + 0.05)), min(0.24, min(dims.x, dims.y) * 0.22), 0.10, axis="Z", segs=14)
+        elif kind in ("TRANSFER_PUMP", "BOOSTER_PUMP"):
+            z_b = ctr.z - dims.z * 0.5
+            _add_box_to_bm(bm_eq_frame, Vector((ctr.x, ctr.y, z_b + 0.025)), Vector((dims.x * 0.92, dims.y * 0.72, 0.05)))
+            _add_cyl_axis_to_bm(bm_eq_pump, Vector((ctr.x - dims.x * 0.12, ctr.y, z_b + 0.15)), min(0.11, dims.y * 0.30), max(0.20, dims.x * 0.48), axis="X", segs=14)
+            _add_cyl_axis_to_bm(bm_eq_pump, Vector((ctr.x + dims.x * 0.22, ctr.y, z_b + 0.16)), min(0.12, dims.y * 0.32), 0.11, axis="X", segs=14)
+            _add_cyl_axis_to_bm(bm_eq_inox, Vector((ctr.x + dims.x * 0.22, ctr.y, z_b + 0.29)), 0.038, 0.10, axis="Z", segs=10)
+        elif kind == "WATER_HEATER_WC":
+            along_x = dims.x >= dims.y
+            r_wh = min(dims.y, dims.z) * 0.44 if along_x else min(dims.x, dims.z) * 0.44
+            _add_cyl_axis_to_bm(bm_eq_inox, ctr, r_wh, max(dims.x, dims.y) * 0.94, axis="X" if along_x else "Y", segs=16)
+            _add_cyl_axis_to_bm(bm_eq_sup, ctr, r_wh * 1.03, 0.05, axis="X" if along_x else "Y", segs=16)
+        else:
+            _add_box_to_bm(bm_eq_sup, ctr, dims)
     _finish_bm_obj(col_drain, "Dossier_Eq_Drain", bm_eq_dr, _make_pbr_mat("Mat_EqDrain", "#7C3AED", roughness=0.35))
-    _finish_bm_obj(col_supply, "Dossier_Eq_Supply", bm_eq_sup, _make_pbr_mat("Mat_EqSupply", "#0EA5E9", roughness=0.25, metallic=0.45))
+    _finish_bm_obj(col_supply, "Dossier_Eq_Supply", bm_eq_sup, _make_pbr_mat("Mat_EqSupply", "#0EA5E9", roughness=0.28, metallic=0.25))
+    _finish_bm_obj(col_supply, "Dossier_Eq_Inox", bm_eq_inox, _make_pbr_mat("Mat_TankInox", "#CBD5E1", roughness=0.24, metallic=0.82))
+    _finish_bm_obj(col_supply, "Dossier_Eq_SolarGlass", bm_eq_solar, _make_pbr_mat("Mat_SolarGlass", "#1E3A5F", roughness=0.14, metallic=0.18))
+    _finish_bm_obj(col_supply, "Dossier_Eq_Pump", bm_eq_pump, _make_pbr_mat("Mat_PumpOrange", "#EA580C", roughness=0.32, metallic=0.35))
+    _finish_bm_obj(col_supply, "Dossier_Eq_Frames", bm_eq_frame, _make_pbr_mat("Mat_EqSteel", "#475569", roughness=0.38, metallic=0.60))
 
-    bm_led, bm_sw, bm_panel, bm_cond = bmesh.new(), bmesh.new(), bmesh.new(), bmesh.new()
+    # Pre-index walls per storey to align switch/outlet faceplates cleanly along host wall
+    walls_by_st: dict[str, list[tuple[bool, float, float, float]]] = {}
+    for wl in spec.get("walls") or []:
+        wsid = str(wl.get("storey_id") or "")
+        s_m, e_m = wl.get("start_mm"), wl.get("end_mm")
+        if not s_m or not e_m:
+            continue
+        horiz = abs(float(e_m[1]) - float(s_m[1])) <= abs(float(e_m[0]) - float(s_m[0]))
+        if horiz:
+            walls_by_st.setdefault(wsid, []).append((True, 0.5 * (float(s_m[1]) + float(e_m[1])), min(float(s_m[0]), float(e_m[0])), max(float(s_m[0]), float(e_m[0]))))
+        else:
+            walls_by_st.setdefault(wsid, []).append((False, 0.5 * (float(s_m[0]) + float(e_m[0])), min(float(s_m[1]), float(e_m[1])), max(float(s_m[1]), float(e_m[1]))))
+
+    def _is_horiz_wall_near(wsid: str, xmm: float, ymm: float) -> bool:
+        best_d, best_h = 1e9, True
+        for horiz, cv, a0, a1 in walls_by_st.get(wsid, ()):
+            if horiz and a0 - 250.0 <= xmm <= a1 + 250.0:
+                dd = abs(ymm - cv)
+            elif (not horiz) and a0 - 250.0 <= ymm <= a1 + 250.0:
+                dd = abs(xmm - cv)
+            else:
+                continue
+            if dd < best_d:
+                best_d, best_h = dd, horiz
+        return best_h
+
+    bm_led, bm_led_trim, bm_sw, bm_sw_acc, bm_panel, bm_panel_door, bm_cond = (
+        bmesh.new(), bmesh.new(), bmesh.new(), bmesh.new(), bmesh.new(), bmesh.new(), bmesh.new()
+    )
     for dv in spec.get("elec_devices") or []:
         pm = dv.get("pos_mm") or []
         if len(pm) < 2:
@@ -482,13 +653,32 @@ def _build_bim_mep_collections(spec: dict[str, Any], brief: dict[str, Any]) -> d
         pt = mm2bl(pm[0], pm[1], pz)
         k_u = str(dv.get("kind") or "").upper()
         if "LED" in k_u or "LIGHT" in k_u or "LAMP" in k_u:
-            _add_box_to_bm(bm_led, pt, Vector((0.24, 0.24, 0.08)))
+            _add_cyl_axis_to_bm(bm_led_trim, pt, 0.095, 0.022, axis="Z", segs=16)
+            _add_cyl_axis_to_bm(bm_led, pt - Vector((0.0, 0.0, 0.004)), 0.072, 0.024, axis="Z", segs=16)
         else:
-            _add_box_to_bm(bm_sw, pt, Vector((0.16, 0.12, 0.18)))
+            on_h = _is_horiz_wall_near(str(dv.get("storey_id") or ""), float(pm[0]), float(pm[1]))
+            fp_dims = Vector((0.095, 0.032, 0.115)) if on_h else Vector((0.032, 0.095, 0.115))
+            rk_dims = Vector((0.048, 0.044, 0.056)) if on_h else Vector((0.044, 0.048, 0.056))
+            _add_box_to_bm(bm_sw, pt, fp_dims)
+            _add_box_to_bm(bm_sw_acc, pt, rk_dims)
     for ep in spec.get("elec_panels") or []:
         pm = ep.get("pos_mm") or []
         if len(pm) >= 2:
-            _add_box_to_bm(bm_panel, mm2bl(pm[0], pm[1], pm[2] if len(pm) > 2 else 1550.0), Vector((0.50, 0.22, 0.68)))
+            pz_p = float(pm[2]) if len(pm) > 2 else 1550.0
+            pt_p = mm2bl(pm[0], pm[1], pz_p)
+            on_h = _is_horiz_wall_near(str(ep.get("storey_id") or ""), float(pm[0]), float(pm[1]))
+            if on_h:
+                _add_box_to_bm(bm_panel, pt_p, Vector((0.44, 0.16, 0.60)))
+                _add_box_to_bm(bm_panel_door, pt_p + Vector((0.0, -0.088, 0.0)), Vector((0.38, 0.022, 0.52)))
+                _add_box_to_bm(bm_panel, pt_p + Vector((0.0, -0.102, 0.19)), Vector((0.34, 0.012, 0.045)))
+            else:
+                _add_box_to_bm(bm_panel, pt_p, Vector((0.16, 0.44, 0.60)))
+                _add_box_to_bm(bm_panel_door, pt_p + Vector((0.088, 0.0, 0.0)), Vector((0.022, 0.38, 0.52)))
+                _add_box_to_bm(bm_panel, pt_p + Vector((0.102, 0.0, 0.19)), Vector((0.012, 0.34, 0.045)))
+            for gx_c in (-0.12, 0.0, 0.12):
+                off_c = Vector((gx_c, 0.0, 0.32)) if on_h else Vector((0.0, gx_c, 0.32))
+                _add_cyl_axis_to_bm(bm_panel_door, pt_p + off_c, 0.018, 0.06, axis="Z", segs=8)
+                _add_cyl_axis_to_bm(bm_panel_door, pt_p - off_c, 0.018, 0.06, axis="Z", segs=8)
     for er in spec.get("elec_runs") or []:
         p1m, p2m = er.get("start_mm"), er.get("end_mm")
         if p1m and p2m:
@@ -496,30 +686,51 @@ def _build_bim_mep_collections(spec: dict[str, Any], brief: dict[str, Any]) -> d
                 bm_cond,
                 mm2bl(p1m[0], p1m[1], p1m[2] if len(p1m) > 2 else 2800.0),
                 mm2bl(p2m[0], p2m[1], p2m[2] if len(p2m) > 2 else 2800.0),
-                0.020,
+                0.028,
                 segs=6,
             )
     _finish_bm_obj(col_elec, "Dossier_Elec_Lights", bm_led, _make_pbr_mat("Mat_ElecLED", "#F59E0B", roughness=0.2, emit_hex="#FDE047", emit_strength=4.5))
-    _finish_bm_obj(col_elec, "Dossier_Elec_SwitchesSockets", bm_sw, _make_pbr_mat("Mat_ElecSwitch", "#1D4ED8", roughness=0.25))
+    _finish_bm_obj(col_elec, "Dossier_Elec_LightTrims", bm_led_trim, _make_pbr_mat("Mat_ElecLEDTrim", "#E2E8F0", roughness=0.32, metallic=0.25))
+    _finish_bm_obj(col_elec, "Dossier_Elec_SwitchesSockets", bm_sw, _make_pbr_mat("Mat_ElecPlate", "#F8FAFC", roughness=0.28))
+    _finish_bm_obj(col_elec, "Dossier_Elec_SwitchAccents", bm_sw_acc, _make_pbr_mat("Mat_ElecSwitch", "#1D4ED8", roughness=0.25))
     _finish_bm_obj(col_elec, "Dossier_Elec_Panels", bm_panel, _make_pbr_mat("Mat_ElecPanel", "#DC2626", roughness=0.28))
-    _finish_bm_obj(col_elec, "Dossier_Elec_Conduits", bm_cond, _make_pbr_mat("Mat_ElecConduit", "#EA580C", roughness=0.32))
+    _finish_bm_obj(col_elec, "Dossier_Elec_PanelDoors", bm_panel_door, _make_pbr_mat("Mat_ElecPanelDoor", "#E2E8F0", roughness=0.32, metallic=0.45))
+    _finish_bm_obj(col_elec, "Dossier_Elec_Conduits", bm_cond, _make_pbr_mat("Mat_ElecConduit", "#EA580C", roughness=0.30, emit_hex="#EA580C", emit_strength=0.30))
 
     hv = spec.get("hvac_system") or {}
-    bm_idu, bm_odu, bm_cop, bm_cnd = bmesh.new(), bmesh.new(), bmesh.new(), bmesh.new()
+    bm_idu, bm_idu_acc, bm_odu, bm_odu_grille, bm_cop, bm_cnd = (
+        bmesh.new(), bmesh.new(), bmesh.new(), bmesh.new(), bmesh.new(), bmesh.new()
+    )
     for idu in hv.get("indoor_units") or []:
         pm = idu.get("pos_mm") or [0, 0, 2600]
-        _add_box_to_bm(bm_idu, mm2bl(pm[0], pm[1], pm[2]), Vector((0.92, 0.28, 0.30)))
+        cp = mm2bl(pm[0], pm[1], pm[2])
+        # Split-AC indoor unit: light shell + lower chamfered discharge lip + recessed dark louver + blue status strip
+        _add_box_to_bm(bm_idu, cp, Vector((0.88, 0.22, 0.27)))
+        _add_box_to_bm(bm_idu, cp + Vector((0.0, -0.02, -0.13)), Vector((0.84, 0.18, 0.04)))
+        _add_box_to_bm(bm_odu_grille, cp + Vector((0.0, -0.105, -0.10)), Vector((0.76, 0.032, 0.055)))
+        _add_box_to_bm(bm_idu_acc, cp + Vector((0.0, -0.114, 0.06)), Vector((0.68, 0.012, 0.026)))
     for odu in hv.get("outdoor_units") or []:
         pm = odu.get("pos_mm") or [0, 0, 500]
-        _add_box_to_bm(bm_odu, mm2bl(pm[0], pm[1], pm[2]), Vector((0.88, 0.40, 0.62)))
+        cp = mm2bl(pm[0], pm[1], pm[2])
+        # Condenser cabinet + protruding circular fan shroud + side valve cover + louver ribs + twin mounting feet
+        _add_box_to_bm(bm_odu, cp, Vector((0.84, 0.34, 0.58)))
+        _add_cyl_axis_to_bm(bm_odu_grille, cp + Vector((-0.14, -0.18, 0.02)), 0.20, 0.048, axis="Y", segs=18)
+        _add_box_to_bm(bm_odu_grille, cp + Vector((0.26, -0.175, 0.02)), Vector((0.20, 0.026, 0.44)))
+        _add_box_to_bm(bm_odu_grille, cp + Vector((0.44, 0.02, -0.04)), Vector((0.06, 0.14, 0.22)))
+        for z_l in (-0.12, -0.04, 0.04, 0.12):
+            _add_box_to_bm(bm_odu_grille, cp + Vector((-0.14, -0.208, z_l)), Vector((0.36, 0.012, 0.014)))
+        for fx_f in (-0.30, 0.30):
+            _add_box_to_bm(bm_odu_grille, cp + Vector((fx_f, 0.0, -0.31)), Vector((0.08, 0.38, 0.04)))
     for cr in hv.get("copper_runs") or []:
-        _add_tube_to_bm(bm_cop, mm2bl(*cr["start_mm"][:3]), mm2bl(*cr["end_mm"][:3]), 0.022, segs=8)
+        _add_tube_to_bm(bm_cop, mm2bl(*cr["start_mm"][:3]), mm2bl(*cr["end_mm"][:3]), 0.030, segs=8)
     for dr in hv.get("condensate_runs") or []:
-        _add_tube_to_bm(bm_cnd, mm2bl(*dr["start_mm"][:3]), mm2bl(*dr["end_mm"][:3]), 0.018, segs=8)
-    _finish_bm_obj(col_hvac, "Dossier_HVAC_IDU", bm_idu, _make_pbr_mat("Mat_HVAC_IDU", "#1D4ED8", roughness=0.25))
-    _finish_bm_obj(col_hvac, "Dossier_HVAC_ODU", bm_odu, _make_pbr_mat("Mat_HVAC_ODU", "#334155", roughness=0.35, metallic=0.45))
-    _finish_bm_obj(col_hvac, "Dossier_HVAC_Copper", bm_cop, _make_pbr_mat("Mat_HVAC_Cop", "#15803D", roughness=0.25))
-    _finish_bm_obj(col_hvac, "Dossier_HVAC_Cond", bm_cnd, _make_pbr_mat("Mat_HVAC_Cond", "#0284C7", roughness=0.25))
+        _add_tube_to_bm(bm_cnd, mm2bl(*dr["start_mm"][:3]), mm2bl(*dr["end_mm"][:3]), 0.024, segs=8)
+    _finish_bm_obj(col_hvac, "Dossier_HVAC_IDU", bm_idu, _make_pbr_mat("Mat_HVAC_IDU", "#EFF6FF", roughness=0.22))
+    _finish_bm_obj(col_hvac, "Dossier_HVAC_IDU_Accent", bm_idu_acc, _make_pbr_mat("Mat_HVAC_IDUAcc", "#1D4ED8", roughness=0.24))
+    _finish_bm_obj(col_hvac, "Dossier_HVAC_ODU", bm_odu, _make_pbr_mat("Mat_HVAC_ODU", "#CBD5E1", roughness=0.35, metallic=0.40))
+    _finish_bm_obj(col_hvac, "Dossier_HVAC_Grilles", bm_odu_grille, _make_pbr_mat("Mat_HVAC_Grille", "#1E293B", roughness=0.42, metallic=0.35))
+    _finish_bm_obj(col_hvac, "Dossier_HVAC_Copper", bm_cop, _make_pbr_mat("Mat_HVAC_Cop", "#15803D", roughness=0.25, emit_hex="#16A34A", emit_strength=0.28))
+    _finish_bm_obj(col_hvac, "Dossier_HVAC_Cond", bm_cnd, _make_pbr_mat("Mat_HVAC_Cond", "#0284C7", roughness=0.25, emit_hex="#0EA5E9", emit_strength=0.28))
 
     return {
         "drain": col_drain,
@@ -855,12 +1066,19 @@ def _flatten_rgba_on_white(rgba_path: str) -> None:
         out = np.ones((h, w, 4), dtype=np.float32)
         out[..., :3] = rgb
         im_out = bpy.data.images.new("_tmp_flat", width=w, height=h, alpha=False)
+        tmp_path = f"{rgba_path}.tmp.{os.getpid()}.png"
         try:
             im_out.pixels.foreach_set(out.ravel())
-            im_out.filepath_raw = rgba_path
+            im_out.filepath_raw = tmp_path
             im_out.file_format = "PNG"
             im_out.save()
+            os.replace(tmp_path, rgba_path)
         finally:
+            if os.path.isfile(tmp_path):
+                try:
+                    os.remove(tmp_path)
+                except OSError:
+                    pass
             bpy.data.images.remove(im_out)
     finally:
         bpy.data.images.remove(im)
@@ -888,12 +1106,19 @@ def _composite_two_layer_white(bg_path: str, fg_path: str, out_path: str, bg_fad
         out = np.ones((h, w, 4), dtype=np.float32)
         out[..., :3] = out_rgb
         im_out = bpy.data.images.new("_tmp_comp", width=w, height=h, alpha=False)
+        tmp_path = f"{out_path}.tmp.{os.getpid()}.png"
         try:
             im_out.pixels.foreach_set(out.ravel())
-            im_out.filepath_raw = out_path
+            im_out.filepath_raw = tmp_path
             im_out.file_format = "PNG"
             im_out.save()
+            os.replace(tmp_path, out_path)
         finally:
+            if os.path.isfile(tmp_path):
+                try:
+                    os.remove(tmp_path)
+                except OSError:
+                    pass
             bpy.data.images.remove(im_out)
     finally:
         bpy.data.images.remove(im_bg)
@@ -939,48 +1164,217 @@ def main() -> None:
     argv = sys.argv[sys.argv.index("--") + 1 :] if "--" in sys.argv else []
     ap = argparse.ArgumentParser()
     ap.add_argument("--spec", required=True)
-    ap.add_argument("--brief", required=True)
+    ap.add_argument("--brief", default="")
     ap.add_argument("--out", required=True)
     ap.add_argument("--views", default="all")
     ap.add_argument("--samples", type=int, default=20)
     ap.add_argument("--wcs-json", default="[]")
     ap.add_argument("--stairs-json", default="[]")
+    ap.add_argument("--build-from-spec", action="store_true")
+    ap.add_argument("--rev-dir", default="")
     args = ap.parse_args(argv)
 
     os.makedirs(args.out, exist_ok=True)
     with open(args.spec, "r", encoding="utf-8") as sf:
         spec = json.load(sf)
-    with open(args.brief, "r", encoding="utf-8") as bf:
-        brief = json.load(bf)
     wc_list = json.loads(args.wcs_json)
     stair_list = json.loads(args.stairs_json)
-
-    scene = bpy.context.scene
-    _configure_optix_fast(scene, samples=args.samples)
-    cam = scene.camera or next((o for o in bpy.data.objects if o.type == "CAMERA"), None)
-    if cam is None:
-        cam_d = bpy.data.cameras.new("DossierCam")
-        cam = bpy.data.objects.new("DossierCam", cam_d)
-        scene.collection.objects.link(cam)
-    scene.camera = cam
 
     want = None if args.views == "all" else {v.strip() for v in args.views.split(",") if v.strip()}
 
     def _need(vname: str) -> bool:
         return want is None or vname in want
 
-    arch_col_names = ("Sov_Structure", "Sov_Facade", "Sov_Interior", "Sov_LandscapeInterior", "Sov_Lighting", "BIM_OpenBIM_Core")
-    arch_cols = [bpy.data.collections[n] for n in arch_col_names if n in bpy.data.collections]
+    build_from_spec = bool(args.build_from_spec) or not (args.brief and os.path.isfile(args.brief))
+    mm2bl_override = None
+    brief: dict[str, Any] = {}
 
-    # Replace missing Poly Haven textures with technical clay, enforce Single-Owner & 2D door-swing parity
-    _apply_technical_materials(arch_cols)
-    mep_cols = _build_bim_mep_collections(spec, brief)
+    if build_from_spec:
+        arch_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        if arch_dir not in sys.path:
+            sys.path.insert(0, arch_dir)
+        import blender_arch  # noqa: E402
+
+        spec_work = copy.deepcopy(spec)
+        spec_work["standalone_showcase"] = True
+        spec_work["context"] = {"mode": "standalone"}
+        _col_east, col_mep, W_site, D_site = blender_arch.build_scene_from_spec(spec_work)
+        if col_mep is not None:
+            col_mep.hide_render = True
+            col_mep.hide_viewport = True
+
+        scene = bpy.context.scene
+        blender_arch.setup_cycles_sun_sky(W=max(6.0, W_site), samples=max(20, int(args.samples)))
+        _configure_optix_fast(scene, samples=max(20, int(args.samples)))
+        scene.cycles.adaptive_threshold = 0.035
+        scene.render.use_freestyle = False
+        try:
+            scene.view_settings.view_transform = "AgX"
+            scene.view_settings.look = "AgX - Medium High Contrast"
+        except Exception:
+            scene.view_settings.view_transform = "Filmic"
+
+        cam = scene.camera or next((o for o in bpy.data.objects if o.type == "CAMERA"), None)
+        if cam is None:
+            cam_d = bpy.data.cameras.new("DossierCam")
+            cam = bpy.data.objects.new("DossierCam", cam_d)
+            scene.collection.objects.link(cam)
+        scene.camera = cam
+
+        def _identity_mm2bl(xmm: float, ymm: float, zmm: float = 0.0) -> Vector:
+            return Vector((float(xmm) / 1000.0, float(ymm) / 1000.0, float(zmm) / 1000.0))
+
+        mm2bl_override = _identity_mm2bl
+
+        # Build exact 1:1 metric brief directly from design_spec.json
+        bpoly_pre = (spec.get("site") or {}).get("buildable_polygon_mm") or []
+        if len(bpoly_pre) >= 3:
+            bx0_b = min(float(p[0]) for p in bpoly_pre) / 1000.0
+            bx1_b = max(float(p[0]) for p in bpoly_pre) / 1000.0
+            by0_b = min(float(p[1]) for p in bpoly_pre) / 1000.0
+            by1_b = max(float(p[1]) for p in bpoly_pre) / 1000.0
+        else:
+            site_d = spec.get("site") or {}
+            fsb_m = float(site_d.get("front_setback_mm") or 0.0) / 1000.0
+            rsb_m = float(site_d.get("rear_setback_mm") or 0.0) / 1000.0
+            bx0_b, bx1_b = 0.0, float(W_site)
+            by0_b, by1_b = fsb_m, max(fsb_m + 2.0, float(D_site) - rsb_m)
+
+        z_datums_built: dict[str, Any] = {}
+        sorted_st = sorted(
+            [s for s in (spec.get("storeys") or []) if isinstance(s, dict)],
+            key=lambda s: float(s.get("elevation_mm") or 0.0),
+        )
+        for idx_s, s_it in enumerate(sorted_st):
+            sid_s = str(s_it.get("id") or f"F{idx_s + 1}")
+            el_m = float(s_it.get("elevation_mm") or 0.0) / 1000.0
+            h_m = float(s_it.get("height_mm") or (900.0 if s_it.get("is_roof") else 3400.0)) / 1000.0
+            z_datums_built[sid_s] = {
+                "idx": idx_s,
+                "y_floor": el_m,
+                "y_ceil": el_m + h_m,
+                "is_roof": bool(s_it.get("is_roof")) or sid_s.upper().startswith("ROOF"),
+            }
+
+        brief = {
+            "primary_core": {
+                "sx": max(2.0, bx1_b - bx0_b),
+                "sz": max(2.0, by1_b - by0_b),
+                "cx": 0.5 * (bx0_b + bx1_b),
+                "cz": -0.5 * (by0_b + by1_b),
+                "y0": 0.0,
+            },
+            "layout_2d": {"z_datums_m": z_datums_built},
+        }
+
+        # Save unified Master Scene (`archviz/design_3d_scene.blend`) while photoreal lighting is active
+        if args.rev_dir:
+            av_dir = os.path.join(args.rev_dir, "archviz")
+            os.makedirs(av_dir, exist_ok=True)
+            try:
+                bpy.ops.wm.save_as_mainfile(filepath=os.path.join(av_dir, "design_3d_scene.blend"))
+            except Exception:
+                pass
+
+        # Render Stage 06 Interior Design Perspectives FIRST (with real Interior Studio Cove AREA lights + AgX!)
+        icams = [c for c in (spec.get("interior_cameras") or []) if isinstance(c, dict)][:4]
+        int_manifest: dict[str, Any] = {}
+        if icams:
+            aa_dir = os.path.join(args.rev_dir, "ai_architect") if args.rev_dir else ""
+            if aa_dir:
+                os.makedirs(aa_dir, exist_ok=True)
+            prev_trans = bool(scene.render.film_transparent)
+            scene.render.film_transparent = False
+            scene.render.resolution_x = 1200
+            scene.render.resolution_y = 840
+            for idx_c, icam in enumerate(icams):
+                vkey = f"interior_cam_{idx_c}"
+                out_png = os.path.join(args.out, f"{vkey}.png")
+                if _need(vkey):
+                    lx, ly, lz = [float(v) / 1000.0 for v in (icam.get("location_mm") or [1500, 1500, 1500])]
+                    tx, ty, tz = [float(v) / 1000.0 for v in (icam.get("target_mm") or [3000, 4500, 1100])]
+                    _point_cam(cam, (lx, ly, lz), (tx, ty, tz), lens_mm=float(icam.get("lens_mm") or 22.0))
+                    scene.render.filepath = out_png
+                    bpy.ops.render.render(write_still=True)
+                if os.path.isfile(out_png):
+                    if aa_dir and icam.get("id"):
+                        dst_aa = os.path.join(aa_dir, str(icam["id"]))
+                        shutil.copyfile(out_png, dst_aa)
+                        if idx_c == 0:
+                            shutil.copyfile(out_png, os.path.join(aa_dir, "05_interior_rerender.png"))
+                        elif idx_c == 1:
+                            shutil.copyfile(out_png, os.path.join(aa_dir, "06_interior_rerender.png"))
+                    int_manifest[vkey] = {
+                        "id": str(icam.get("id") or f"{vkey}.png"),
+                        "room_name": str(icam.get("room_name") or ""),
+                        "storey_id": str(icam.get("storey_id") or "F1"),
+                        "png_path": out_png,
+                        "style_name_vi": str((spec.get("interior_studio") or {}).get("style_name_vi") or ""),
+                        "palette": (spec.get("interior_studio") or {}).get("palette") or {},
+                    }
+            scene.render.film_transparent = prev_trans
+            with open(os.path.join(args.out, "interior_cameras_manifest.json"), "w", encoding="utf-8") as mf:
+                json.dump(int_manifest, mf, ensure_ascii=False, indent=2)
+
+        # Export unified 3D Web GLBs (non-destructively via temporary selection & name restore)
+        arch_col_names = ("BIM_Main", "BIM_CutawayWall_East", "Decor_NotInBOQ")
+        arch_cols = [bpy.data.collections[n] for n in arch_col_names if n in bpy.data.collections]
+        if args.rev_dir:
+            try:
+                import aa_glb_standalone  # noqa: E402
+                import walk_tags  # noqa: E402
+
+                build_dir = os.path.join(args.rev_dir, "build")
+                aa_dir = os.path.join(args.rev_dir, "ai_architect")
+                os.makedirs(build_dir, exist_ok=True)
+                os.makedirs(aa_dir, exist_ok=True)
+                bpy.ops.object.select_all(action="DESELECT")
+                orig_names: list[tuple[Any, str]] = []
+                storeys_spec = spec.get("storeys") or []
+                for col_g in arch_cols:
+                    for obj in col_g.objects:
+                        if obj.type == "MESH" and not obj.hide_render:
+                            obj.select_set(True)
+                            orig_names.append((obj, obj.name))
+                            if not obj.name.startswith("CF_STOREY_"):
+                                mat_name = obj.data.materials[0].name if (obj.data and obj.data.materials and obj.data.materials[0]) else ""
+                                zs = [(obj.matrix_world @ Vector(v)).z for v in obj.bound_box] if getattr(obj, "bound_box", None) else [0.0]
+                                sid_g, pid_g = aa_glb_standalone.classify_cf_node(obj.name, mat_name, min(zs), max(zs), storeys_spec)
+                                obj.name = f"CF_STOREY_{sid_g}__CF_PART_{pid_g}__{obj.name}"
+                standalone_glb = os.path.join(aa_dir, "building_standalone.glb")
+                full_glb = os.path.join(build_dir, "building_visual_full.glb")
+                bpy.ops.export_scene.gltf(filepath=standalone_glb, export_format="GLB", use_selection=True, export_apply=True)
+                walk_tags.annotate_glb_file(standalone_glb, spec=spec)
+                shutil.copyfile(standalone_glb, full_glb)
+                for obj, oname in orig_names:
+                    obj.name = oname
+                bpy.ops.object.select_all(action="DESELECT")
+            except Exception as glb_exc:
+                print(f"[dossier_worker] GLB export skipped: {glb_exc}")
+    else:
+        with open(args.brief, "r", encoding="utf-8") as bf:
+            brief = json.load(bf)
+        scene = bpy.context.scene
+        _configure_optix_fast(scene, samples=args.samples)
+        cam = scene.camera or next((o for o in bpy.data.objects if o.type == "CAMERA"), None)
+        if cam is None:
+            cam_d = bpy.data.cameras.new("DossierCam")
+            cam = bpy.data.objects.new("DossierCam", cam_d)
+            scene.collection.objects.link(cam)
+        scene.camera = cam
+        arch_col_names = ("Sov_Structure", "Sov_Facade", "Sov_Interior", "Sov_LandscapeInterior", "Sov_Lighting", "BIM_OpenBIM_Core")
+        arch_cols = [bpy.data.collections[n] for n in arch_col_names if n in bpy.data.collections]
+        # Replace missing Poly Haven textures with technical clay on Sovereign scenes only
+        _apply_technical_materials(arch_cols)
+
+    mep_cols = _build_bim_mep_collections(spec, brief, mm2bl_override=mm2bl_override)
     mm2bl = mep_cols["mm2bl"]
-    _sanitize_scene_2d_3d_parity(arch_cols, spec, mm2bl)
+    if not build_from_spec:
+        _sanitize_scene_2d_3d_parity(arch_cols, spec, mm2bl)
 
     # Calibrated glare-free studio lighting + Freestyle Technical Ink lines
-    _set_white_studio_world(scene, strength=0.50)
-    _configure_freestyle(scene, enabled=True, thickness=0.95, color=(0.07, 0.10, 0.15))
+    _set_white_studio_world(scene, strength=0.58 if build_from_spec else 0.50)
+    _configure_freestyle(scene, enabled=True, thickness=0.90 if build_from_spec else 0.95, color=(0.07, 0.10, 0.15))
 
     studio_light_col = bpy.data.collections.new("DossierStudioLights")
     bpy.context.scene.collection.children.link(studio_light_col)
@@ -1014,7 +1408,7 @@ def main() -> None:
     b_cy = -float(pcore.get("cz") or 0.0)
     y0_m = float(pcore.get("y0") or 0.2)
     z_datums = (brief.get("layout_2d") or {}).get("z_datums_m") or {}
-    max_z_m = max([float(v.get("y_ceil") or 11.0) for v in z_datums.values() if isinstance(v, dict)] + [12.0])
+    max_z_m = max([float(v.get("y_ceil") or 4.5) for v in z_datums.values() if isinstance(v, dict)] + [4.5])
 
     bpoly = (spec.get("site") or {}).get("buildable_polygon_mm") or [[0.0, 3000.0], [9000.0, 14000.0]]
     bx0_mm = min(float(p[0]) for p in bpoly)
@@ -1025,12 +1419,25 @@ def main() -> None:
 
     # 1 & 2. Exterior 45° Technical Perspectives (KT-03 Left, KT-04 Right) — full unclipped building
     if _need("persp_45_left") or _need("persp_45_right"):
-        tc_ext, _ = _slice_objects_into_temp(arch_cols, None, None, skip_tokens=_EXTERIOR_SITE_SKIP_TOKS)
+        ext_skip = ("dossier_eq_", "outertree", "herotree", "backdrop") if build_from_spec else _EXTERIOR_SITE_SKIP_TOKS
+        tc_ext, _ = _slice_objects_into_temp(arch_cols, None, None, skip_tokens=ext_skip)
+        if build_from_spec:
+            # Remove only giant street asphalt/sidewalk context slabs if present
+            for o in list(tc_ext.objects):
+                if any(tok in o.name.lower() for tok in ("ctx_asphalt", "ctx_sidewalk", "ctx_curb", "ctx_groundrear", "ctx_lanemarkings", "ctx_adjacent")):
+                    me = o.data
+                    bpy.data.objects.remove(o, do_unlink=True)
+                    if me and me.users == 0:
+                        bpy.data.meshes.remove(me)
+        span_max = max(W_m, D_m, max_z_m)
+        dist_xy = max(14.0, span_max * 1.62)
+        cam_z_ext = y0_m + max(4.2, max_z_m * 0.85 + W_m * 0.16)
+        tgt_ext = (b_cx, b_cy, y0_m + max_z_m * 0.44)
         if _need("persp_45_left"):
-            _point_cam(cam, (b_cx - max(22.0, W_m * 2.45), b_cy - max(25.5, D_m * 2.35), y0_m + max_z_m * 0.68), (b_cx, b_cy - 0.6, y0_m + max_z_m * 0.44), lens_mm=42.0)
+            _point_cam(cam, (b_cx - dist_xy * 0.85, b_cy - dist_xy * 0.92, cam_z_ext), tgt_ext, lens_mm=38.0)
             _render_scene_only(scene, [tc_ext, studio_light_col], os.path.join(args.out, "persp_45_left.png"), 1500, 1020)
         if _need("persp_45_right"):
-            _point_cam(cam, (b_cx + max(22.0, W_m * 2.45), b_cy - max(25.5, D_m * 2.35), y0_m + max_z_m * 0.68), (b_cx, b_cy - 0.6, y0_m + max_z_m * 0.44), lens_mm=42.0)
+            _point_cam(cam, (b_cx + dist_xy * 0.85, b_cy - dist_xy * 0.92, cam_z_ext), tgt_ext, lens_mm=38.0)
             _render_scene_only(scene, [tc_ext, studio_light_col], os.path.join(args.out, "persp_45_right.png"), 1500, 1020)
         _cleanup_temp(tc_ext)
 
@@ -1039,30 +1446,49 @@ def main() -> None:
         key=lambda t: int(t[1].get("idx") or 0),
     )
 
-    # 3. Exploded Storeys Z-axis Cutaway (`KT-05-ISO`) — all storeys wide open inside + dashed guides
+    # 3. Exploded Storeys Z-axis Cutaway (`KT-05-ISO`) — all storeys wide open inside + dashed guides + exact callouts
     if _need("exploded_storeys"):
         exp_cols = []
-        roof_gap = 2.65
+        roof_gap = max(2.8, (W_m * 0.25 + D_m * 0.25) + 1.4)
         all_slices = list(hab_storeys) + [
             (sid, zd) for sid, zd in z_datums.items() if isinstance(zd, dict) and zd.get("is_roof")
         ]
         if not all_slices:
             all_slices = [("F1", {"idx": 0, "y_floor": y0_m, "y_ceil": y0_m + 3.5})]
+        storey_meta_anchors: list[dict[str, Any]] = []
+        spec_st_by_id = {str(s.get("id") or ""): s for s in (spec.get("storeys") or []) if isinstance(s, dict)}
         for idx_s, (sid, zd) in enumerate(all_slices):
             yf = float(zd.get("y_floor") or y0_m)
             yc = float(zd.get("y_ceil") or (yf + 3.4))
             is_r = bool(zd.get("is_roof"))
-            z_hi = (yc + 5.0) if is_r else min(yc - 0.48, yf + 2.35)
-            skip_t = _EXTERIOR_SKIP_TOKS if is_r else (_EXTERIOR_SKIP_TOKS + _CUTAWAY_FLOAT_SKIP_TOKS + ("dossier_eq_",))
+            z_lo = yf - 0.14
+            z_hi = (yc + 5.0) if is_r else min(yc - 0.55, yf + 1.95)
+            skip_t = _EXTERIOR_SKIP_TOKS + ("ctx_",) if is_r else (_EXTERIOR_SKIP_TOKS + _CUTAWAY_FLOAT_SKIP_TOKS + ("dossier_eq_",))
+            # For pitched roof slice keep roof mesh objects!
+            if is_r:
+                skip_t = tuple(tok for tok in skip_t if tok not in ("roof", "fascia", "rafter"))
+            z_shift = idx_s * roof_gap
             tc, _ = _slice_objects_into_temp(
-                arch_cols + [mep_cols["drain"], mep_cols["supply"]],
-                yf - 0.08,
+                arch_cols + ([] if is_r else [mep_cols["drain"], mep_cols["supply"]]),
+                z_lo,
                 z_hi,
                 skip_tokens=skip_t,
                 poche_mat=poche_brick,
-                z_shift=idx_s * roof_gap,
+                z_shift=z_shift,
             )
             exp_cols.append(tc)
+            st_obj_s = spec_st_by_id.get(sid) or {}
+            st_spaces = [sp for sp in (spec.get("spaces") or []) if str(sp.get("storey_id") or "") == sid and len(sp.get("rect_mm") or []) >= 4]
+            area_s = sum(float(sp.get("area_m2") or (float(sp["rect_mm"][2]) * float(sp["rect_mm"][3]) / 1e6)) for sp in st_spaces)
+            storey_meta_anchors.append({
+                "sid": sid,
+                "title": str(st_obj_s.get("name_vi") or st_obj_s.get("name") or sid),
+                "elev_m": round(float(st_obj_s.get("elevation_mm") or (yf - y0_m) * 1000.0) / 1000.0, 2),
+                "area_m2": round(area_s if area_s >= 1.0 else (W_m * D_m), 1),
+                "is_roof": is_r,
+                "pt_bl": (b_cx + W_m * 0.50, b_cy - D_m * 0.50, yf + z_shift + 0.15),
+            })
+
         total_exp_h = max_z_m + max(0, len(all_slices) - 1) * roof_gap + 2.5
 
         col_guides = bpy.data.collections.new("DossierExplodeGuides")
@@ -1078,15 +1504,33 @@ def main() -> None:
         _finish_bm_obj(col_guides, "ExplodeDashGuides", bm_g, _make_pbr_mat("Tech_DashGuide", "#475569", roughness=0.7))
 
         mid_z = y0_m + total_exp_h * 0.44
+        # Slight horizontal shift so right ~18% stays clear for Vietnamese storey callout pills
+        ortho_exp = max(W_m * 1.92, D_m * 1.92, total_exp_h * 1.18)
         _point_cam(
             cam,
-            (b_cx - 26.0, b_cy - 26.0, mid_z + 24.0),
-            (b_cx, b_cy, mid_z),
+            (b_cx - 26.0 + 1.8, b_cy - 26.0 - 1.2, mid_z + 21.0),
+            (b_cx + 1.8, b_cy - 1.2, mid_z),
             ortho=True,
-            ortho_scale=max(W_m * 1.78, D_m * 1.78, total_exp_h * 1.12),
+            ortho_scale=ortho_exp,
             sensor_fit="VERTICAL",
         )
         _render_scene_only(scene, exp_cols + [col_guides, studio_light_col], os.path.join(args.out, "exploded_storeys.png"), 1350, 1120)
+        call_storeys = []
+        for sm in storey_meta_anchors:
+            u, v = _proj_uv(scene, cam, Vector(sm["pt_bl"]))
+            call_storeys.append({
+                "sid": sm["sid"],
+                "title": sm["title"],
+                "elev_m": sm["elev_m"],
+                "area_m2": sm["area_m2"],
+                "is_roof": sm["is_roof"],
+                "u": u,
+                "v": v,
+            })
+        _write_view_meta(args.out, "exploded_storeys", 1350, 1120, {
+            "kind": "exploded_storeys",
+            "storeys": call_storeys,
+        })
         _cleanup_temp(col_guides)
         for tc in exp_cols:
             _cleanup_temp(tc)
@@ -1104,7 +1548,8 @@ def main() -> None:
                 skip_tokens=_EXTERIOR_SKIP_TOKS + _CUTAWAY_FLOAT_SKIP_TOKS,
                 poche_mat=poche_plan,
             )
-            _apply_plan_color_materials(tc, poche_plan)
+            if not build_from_spec:
+                _apply_plan_color_materials(tc, poche_plan)
             _configure_freestyle(scene, enabled=True, thickness=0.85, color=(0.10, 0.14, 0.20))
             _set_studio_lighting(scene, key_sun, fill_sun, world_str=0.34, key_eng=0.95, key_ang_deg=7.0, fill_eng=0.22)
             _point_cam(
@@ -1193,7 +1638,18 @@ def main() -> None:
             _cleanup_temp(tc)
 
     # 6 & 7. Zoomed WC 3D Architectural (clean arch only) + 2-Layer MEP Cutaways in true ortho axonometric
-    _fx_keep_toks = ("wcbowl", "wctank", "wcseat", "basin", "vanity", "shower")
+    _fx_keep_toks = (
+        "wcbowl", "wctank", "wcseat", "basin", "vanity", "shower", "_bowl", "_tank",
+        "_wc-t", "_wc-b", "toilet", "lavabo", "mirrorglass",
+        "stonetop", "mirrorhalo", "glassscreen", "riserpipe", "mixervalve", "rainshower", "framebar", "showerarm",
+    )
+    shower_glass_mat = _make_glass_mat("Dossier_ShowerGlass", "#BAE6FD", opacity=0.28)
+
+    def _tint_shower_glass(col_tmp) -> None:
+        for o in col_tmp.objects:
+            if o.type == "MESH" and "glassscreen" in o.name.lower() and o.data:
+                o.data.materials.clear()
+                o.data.materials.append(shower_glass_mat)
     for wc in wc_list:
         wc_id = str(wc.get("wc_id") or "WC1")
         sp = wc.get("space") or {}
@@ -1206,9 +1662,34 @@ def main() -> None:
         wx0, wx1 = min(p_a.x, p_b.x), max(p_a.x, p_b.x)
         wy0, wy1 = min(p_a.y, p_b.y), max(p_a.y, p_b.y)
         wcx, wcy = 0.5 * (wx0 + wx1), 0.5 * (wy0 + wy1)
-        strict_wc_box = (wx0 - 0.28, wx1 - 0.06, wy0 + 0.06, wy1 + 0.58)
+        strict_wc_box = (wx0 - 0.28, wx1 + 0.14, wy0 - 0.14, wy1 + 0.58) if build_from_spec else (wx0 - 0.28, wx1 - 0.06, wy0 + 0.06, wy1 + 0.58)
         hide_wc_front = ("wc-side", "intwcside", f"d-{sid_w.lower()}-wc", "front-div", "door", "bed", "sofa", "headboard", "dossier_eq_")
         frost_wc_back = ("intshaft", "rear-div", "fac_pil")
+
+        def _hide_wc_camera_walls(col_tmp) -> None:
+            """Dynamically hide thin wall segments, frames, glass & doors on camera-facing South (wy0) or East (wx1) edges of the WC box."""
+            if not build_from_spec:
+                return
+            for o in list(col_tmp.objects):
+                if o.type != "MESH":
+                    continue
+                nl = o.name.lower()
+                is_wall_or_op = (
+                    nl.startswith("w-") or nl.startswith("tmp_w-")
+                    or "_frame" in nl or "_glass" in nl
+                    or "intdoorleaf_" in nl or "intdoorhandle_" in nl
+                )
+                if not is_wall_or_op:
+                    continue
+                ox0, ox1, oy0, oy1 = _world_xy_bounds(o)
+                dx_o, dy_o = ox1 - ox0, oy1 - oy0
+                on_south = (dy_o < 0.35 and abs(0.5 * (oy0 + oy1) - wy0) < 0.25 and ox1 > wx0 + 0.2 and ox0 < wx1 - 0.2)
+                on_east = (dx_o < 0.35 and abs(0.5 * (ox0 + ox1) - wx1) < 0.25 and oy1 > wy0 + 0.2 and oy0 < wy1 - 0.2)
+                if on_south or on_east:
+                    me = o.data
+                    bpy.data.objects.remove(o, do_unlink=True)
+                    if me and me.users == 0:
+                        bpy.data.meshes.remove(me)
 
         if _need(f"wc_3d_{wc_id}"):
             tc, _ = _slice_objects_into_temp(
@@ -1222,6 +1703,8 @@ def main() -> None:
                 xray_mat=wc_glass_mat,
                 poche_mat=poche_dark,
             )
+            _hide_wc_camera_walls(tc)
+            _tint_shower_glass(tc)
             _point_cam(cam, (wx1 + 2.2, wy0 - 2.4, yf + 4.4), (wcx - 0.05, wcy + 0.08, yf + 0.72), ortho=True, ortho_scale=3.35, sensor_fit="AUTO")
             _render_scene_only(scene, [tc, studio_light_col], os.path.join(args.out, f"wc_3d_{wc_id}.png"), 1200, 1020)
             _cleanup_temp(tc)
@@ -1241,6 +1724,7 @@ def main() -> None:
                     frosted_names_matching=("__ALL_ARCH__",),
                     xray_mat=flat_white_mat,
                 )
+                _hide_wc_camera_walls(tc_arch)
                 tc_fx, _ = _slice_objects_into_temp(
                     arch_cols,
                     yf - 0.30,
@@ -1250,17 +1734,20 @@ def main() -> None:
                     hide_names_matching=hide_wc_front,
                 )
                 for o in list(tc_fx.objects):
-                    if not any(k in o.name.lower() for k in _fx_keep_toks):
+                    nl_f = o.name.lower()
+                    is_wall_f = nl_f.startswith("w-") or nl_f.startswith("tmp_w-") or "intdoor" in nl_f
+                    if is_wall_f or not any(k in nl_f for k in _fx_keep_toks):
                         me = o.data
                         bpy.data.objects.remove(o, do_unlink=True)
                         if me and me.users == 0:
                             bpy.data.meshes.remove(me)
+                _tint_shower_glass(tc_fx)
                 tc_mep, _ = _slice_objects_into_temp(
                     [mep_cols[mode_k]],
                     z_mep_lo,
                     z_mep_hi,
                     skip_tokens=("dossier_eq_",),
-                    strict_box_clip=(wx0 - 0.45, wx1 - 0.05, wy0 + 0.05, wy1 + 0.70),
+                    strict_box_clip=(wx0 - 0.45, wx1 + 0.25, wy0 - 0.25, wy1 + 0.70) if build_from_spec else (wx0 - 0.45, wx1 - 0.05, wy0 + 0.05, wy1 + 0.70),
                 )
                 _point_cam(cam, (wx1 + 2.2, wy0 - 2.4, yf + 4.4), (wcx - 0.05, wcy + 0.08, yf + 0.72), ortho=True, ortho_scale=3.45, sensor_fit="AUTO")
                 bg_p = os.path.join(args.out, f"_tmp_wc_bg_{wc_id}_{mode_k}.png")
@@ -1268,7 +1755,7 @@ def main() -> None:
                 out_p = os.path.join(args.out, f"{mep_key}.png")
                 _configure_freestyle(scene, enabled=True, thickness=1.05, color=(0.12, 0.16, 0.22))
                 _render_scene_only(scene, [tc_arch, studio_light_col], bg_p, 1000, 860, transparent_bg=True, flatten_white=False, samples=max(4, min(6, args.samples)))
-                _configure_freestyle(scene, enabled=True, thickness=0.95, color=(0.07, 0.10, 0.15))
+                _configure_freestyle(scene, enabled=True, thickness=0.38, color=(0.07, 0.10, 0.15))
                 _render_scene_only(scene, [tc_fx, tc_mep, studio_light_col], fg_p, 1000, 860, transparent_bg=True, flatten_white=False, samples=max(14, args.samples))
                 _composite_two_layer_white(bg_p, fg_p, out_p, bg_fade=0.68)
 
@@ -1345,7 +1832,7 @@ def main() -> None:
                 if c_idx == 1:
                     for o in list(tc.objects):
                         nl = o.name.lower()
-                        is_st = any(k in nl for k in ("stair", "tread", "rail", "bal_", "newel", "landing"))
+                        is_st = any(k in nl for k in ("stair", "tread", "riser", "waist", "handrail", "balustrade", "rail", "bal_", "newel", "landing"))
                         is_bad = any(b in nl for b in ("window", "win_", "fence", "gate"))
                         if not is_st or is_bad:
                             me = o.data
@@ -1368,22 +1855,25 @@ def main() -> None:
             arch_cols,
             None,
             None,
-            skip_tokens=_EXTERIOR_SKIP_TOKS + _XRAY_EXTRA_SKIP,
+            skip_tokens=_EXTERIOR_SKIP_TOKS + _XRAY_MEP_BG_SKIP,
             frosted_names_matching=("__ALL_ARCH__",),
             xray_mat=flat_white_mat,
         )
         tc_solid_plumb, _ = _slice_objects_into_temp(arch_cols, None, None, skip_tokens=_EXTERIOR_SKIP_TOKS)
-        plumb_keep = _fx_keep_toks + ("kitbase", "kittall", "island", "kitchenfloor")
+        plumb_keep = _fx_keep_toks + ("kitbase", "kittall", "island", "kitchenfloor", "sink", "kit-home", "kit-island")
         for o in list(tc_solid_plumb.objects):
-            if not any(k in o.name.lower() for k in plumb_keep):
+            nl_p = o.name.lower()
+            is_wall_p = nl_p.startswith("w-") or nl_p.startswith("tmp_w-") or "intdoor" in nl_p
+            if is_wall_p or not any(k in nl_p for k in plumb_keep):
                 me = o.data
                 bpy.data.objects.remove(o, do_unlink=True)
                 if me and me.users == 0:
                     bpy.data.meshes.remove(me)
+        _tint_shower_glass(tc_solid_plumb)
 
-        cam_pos = (b_cx - 22.0, b_cy - 22.0, y0_m + max_z_m * 1.15)
-        cam_tgt = (b_cx, b_cy, y0_m + max_z_m * 0.45)
-        mep_ortho = max(W_m * 1.55, D_m * 1.55, max_z_m * 1.38)
+        cam_pos = (b_cx - 22.0, b_cy - 22.0, y0_m + max_z_m * 0.92 + max(W_m, D_m) * 0.65)
+        cam_tgt = (b_cx, b_cy, y0_m + max_z_m * 0.44)
+        mep_ortho = max(W_m * 1.48, D_m * 1.48, max_z_m * 1.38)
         bg_cache: dict[tuple[int, int], str] = {}
         tmp_files: list[str] = []
 
@@ -1402,9 +1892,10 @@ def main() -> None:
             fg_p = os.path.join(args.out, f"_tmp_fg_{vname}.png")
             tmp_files.append(fg_p)
             fg_cols = ([tc_solid_plumb, mcol] if use_plumb_fx else [mcol]) + [studio_light_col]
-            _configure_freestyle(scene, enabled=True, thickness=0.95, color=(0.07, 0.10, 0.15))
+            _configure_freestyle(scene, enabled=False)
             _render_scene_only(scene, fg_cols, fg_p, rx, ry, transparent_bg=True, flatten_white=False, samples=max(12, args.samples))
-            _composite_two_layer_white(bg_cache[res_key], fg_p, os.path.join(args.out, f"{vname}.png"), bg_fade=0.68)
+            _configure_freestyle(scene, enabled=True, thickness=0.95, color=(0.07, 0.10, 0.15))
+            _composite_two_layer_white(bg_cache[res_key], fg_p, os.path.join(args.out, f"{vname}.png"), bg_fade=0.58)
 
             # Emit exact 0.0px world_to_camera_view projection sidecar for crisp pipe/equipment labels
             datums_meta = []
@@ -1494,13 +1985,15 @@ def main() -> None:
                     u, v = _proj_uv(scene, cam, mm2bl(pm[0], pm[1], pm[2] if len(pm) > 2 else 1550))
                     calls.append({"label": f"TỦ {ep.get('id', 'DB')} (H=+{int(pm[2] if len(pm)>2 else 1550)}mm)", "color": "#DC2626", "u": u, "v": v})
                 picked = set()
-                for dv in (spec.get("elec_devices") or []):
+                top_sid = hab_storeys[-1][0] if hab_storeys else "F1"
+                e_devs = spec.get("elec_devices") or []
+                for dv in e_devs:
                     k_u = str(dv.get("kind") or "").upper()
                     pm = dv.get("pos_mm") or []
                     if len(pm) < 2:
                         continue
                     pz = float(pm[2] if len(pm) > 2 else 2800)
-                    if ("LED" in k_u or "LIGHT" in k_u) and "LED" not in picked and str(dv.get("storey_id") or "") == "F3":
+                    if ("LED" in k_u or "LIGHT" in k_u) and "LED" not in picked and str(dv.get("storey_id") or "") == top_sid:
                         picked.add("LED")
                         u, v = _proj_uv(scene, cam, mm2bl(pm[0], pm[1], pz))
                         calls.append({"label": f"ĐÈN LED 12W · CỐT TRẦN +{int(pz)}mm", "color": "#B45309", "u": u, "v": v})
@@ -1512,6 +2005,15 @@ def main() -> None:
                         picked.add("SOC")
                         u, v = _proj_uv(scene, cam, mm2bl(pm[0], pm[1], pz))
                         calls.append({"label": f"Ổ CẮM 16A · H=+{int(pz)}mm", "color": "#1D4ED8", "u": u, "v": v})
+                if "LED" not in picked:
+                    for dv in e_devs:
+                        k_u = str(dv.get("kind") or "").upper()
+                        pm = dv.get("pos_mm") or []
+                        if len(pm) >= 2 and ("LED" in k_u or "LIGHT" in k_u):
+                            pz = float(pm[2] if len(pm) > 2 else 2800)
+                            u, v = _proj_uv(scene, cam, mm2bl(pm[0], pm[1], pz))
+                            calls.append({"label": f"ĐÈN LED 12W · CỐT TRẦN +{int(pz)}mm", "color": "#B45309", "u": u, "v": v})
+                            break
                 for er in (spec.get("elec_runs") or [])[:1]:
                     p1r, p2r = er.get("start_mm"), er.get("end_mm")
                     if p1r and p2r:
@@ -1532,9 +2034,9 @@ def main() -> None:
                         continue
                     seen_st.add(sid_h)
                     pm = idu.get("pos_mm") or [0, 0, 2800]
-                    btu = int(idu.get("capacity_btu") or 12000)
+                    btu = int(idu.get("btu_h") or idu.get("capacity_btu") or 12000)
                     u, v = _proj_uv(scene, cam, mm2bl(pm[0], pm[1], pm[2]))
-                    calls.append({"label": f"{idu.get('id', 'IDU')} · {btu:,} BTU (+{int(pm[2])}mm)", "color": "#1D4ED8", "u": u, "v": v})
+                    calls.append({"label": f"{idu.get('tag') or idu.get('id', 'IDU')} · {btu:,} BTU (+{int(pm[2])}mm)", "color": "#1D4ED8", "u": u, "v": v})
                 for odu in (hv.get("outdoor_units") or [])[:1]:
                     pm = odu.get("pos_mm") or [480, 2820, 900]
                     u, v = _proj_uv(scene, cam, mm2bl(pm[0], pm[1], pm[2]))
@@ -1546,7 +2048,7 @@ def main() -> None:
                     u, v = _proj_uv(scene, cam, mm2bl(*[0.5 * (dr["start_mm"][k] + dr["end_mm"][k]) for k in range(3)]))
                     calls.append({"label": "ỐNG NGƯNG DP-uPVC Ø21mm (i≥1%)", "color": "#0284C7", "u": u, "v": v})
                 legend_rows = [
-                    ["#1D4ED8", "IDU", "Dàn lạnh 12,000 BTU/h"],
+                    ["#1D4ED8", "IDU", "Dàn lạnh treo tường (IDU)"],
                     ["#334155", "ODU", "Dàn nóng giải nhiệt gió"],
                     ["#15803D", "COPPER", "Ống đồng Ø6.4/Ø12.7mm"],
                     ["#0284C7", "DP-uPVC Ø21", "Thoát nước ngưng (i≥1%)"],

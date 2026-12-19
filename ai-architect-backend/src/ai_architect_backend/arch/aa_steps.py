@@ -68,10 +68,72 @@ def _step_05_bim_parametric(pd: str, rev: str, p: dict, log) -> dict:
 
 
 def _step_06_interior_studio(pd: str, rev: str, p: dict, log) -> dict:
+    from . import aa_glb_standalone
     from . import interior_pins
+    from . import interior_studio
+
+    params = p or {}
+    force = bool(params.get("force", False))
+    style_id = str(params.get("style_id") or "")
+    spec, spath = E.load_spec(pd, rev)
+    rdir = os.path.dirname(os.path.abspath(spath))
+
+    ist_cfg = spec.get("interior_studio") if isinstance(spec.get("interior_studio"), dict) else {}
+    if force or not ist_cfg.get("enabled"):
+        spec = interior_studio.synthesize_interior_studio(spec, style_id=style_id)
+
+    # Ensure A7 interior ergonomics stays clean via generic trimming of optional loose seating if needed
+    a7 = interior_studio.verify_interior_ergonomics_gate(spec)
+    if isinstance(a7, dict) and not a7.get("ok"):
+        trimmed = 0
+        opt_skus = ("FURN-ARMCHAIR-LOUNGE", "FURN-TEA-LOWTABLE")
+        issues_txt = " ".join(str(x) for x in (a7.get("issues") or []))
+        new_fxs = []
+        for fx in list(spec.get("fixtures") or []):
+            sku_u = str(fx.get("sku") or "").upper()
+            sp_id = str(fx.get("space_id") or "")
+            if (
+                any(tok in sku_u for tok in opt_skus)
+                and (not sp_id or sp_id in issues_txt or "mật độ" in issues_txt.lower())
+            ):
+                trimmed += 1
+                continue
+            new_fxs.append(fx)
+        if trimmed:
+            spec["fixtures"] = new_fxs
+            a7 = interior_studio.verify_interior_ergonomics_gate(spec)
+
+    if spec.get("blueprint_3d") or spec.get("template_3d_context"):
+        from . import aa_template_3d
+
+        spec = aa_template_3d.refresh_spec_blueprint_3d(spec)
+
+    _write_json(spath, spec)
+    aa_dir = os.path.join(rdir, "ai_architect")
+    os.makedirs(aa_dir, exist_ok=True)
+    aa_glb_standalone.export_fast_standalone_glb(spec, os.path.join(aa_dir, "building_standalone.glb"))
+
     res = interior_pins.update_scene_manifest_pins(pd, rev)
-    log(f"🪑 Đã đồng bộ {res.get('pin_count', 0)} pin nội thất theo góc camera")
-    return res
+    ist_out = spec.get("interior_studio") if isinstance(spec.get("interior_studio"), dict) else {}
+    ist_summary = {
+        "enabled": bool(ist_out.get("enabled")),
+        "style_id": ist_out.get("style_id"),
+        "style_name_vi": ist_out.get("style_name_vi"),
+        "rooms_styled_count": ist_out.get("rooms_styled_count", 0),
+        "millwork_and_decor_count": ist_out.get("millwork_and_decor_count", 0),
+        "studio_cameras_count": ist_out.get("studio_cameras_count", 0),
+    }
+    a7_ok = True if a7 is None else bool(a7.get("ok"))
+    log(
+        f"🪑 Đã đồng bộ Interior Studio ({ist_summary['style_id']}, {ist_summary['rooms_styled_count']} phòng, "
+        f"{ist_summary['millwork_and_decor_count']} hạng mục, A7={'ĐẠT' if a7_ok else 'CẦN RÀ SOÁT'}) "
+        f"& {res.get('pin_count', 0)} pin nội thất"
+    )
+    return {
+        **res,
+        "interior_studio": ist_summary,
+        "a7_ok": a7_ok,
+    }
 
 
 def _step_07_structure_sync(pd: str, rev: str, p: dict, log) -> dict:
@@ -153,6 +215,9 @@ def package_handover_zip_with_fallback(pd: str, rev: str = "rev1", log=None) -> 
             (os.path.join(rdir, "build", "design.ifc"), "03_Mo_Hinh_3D_BIM/design.ifc"),
             (os.path.join(rdir, "sovereign_studio", "sovereign_scene.glb"), "03_Mo_Hinh_3D_BIM/sovereign_scene.glb"),
             (os.path.join(rdir, "sovereign_studio", "scene.blend"), "03_Mo_Hinh_3D_BIM/scene.blend"),
+            (os.path.join(rdir, "archviz", "design_3d_scene.blend"), "03_Mo_Hinh_3D_BIM/design_3d_scene.blend"),
+            (os.path.join(rdir, "archviz", "building_visual_full.glb"), "03_Mo_Hinh_3D_BIM/building_visual_full.glb"),
+            (os.path.join(rdir, "build", "building_visual_full.glb"), "03_Mo_Hinh_3D_BIM/building_visual_full.glb"),
             (os.path.join(rdir, "build", "building.glb"), "03_Mo_Hinh_3D_BIM/building.glb"),
             (os.path.join(rdir, "ai_architect", "building_standalone.glb"), "03_Mo_Hinh_3D_BIM/building_standalone.glb"),
             (os.path.join(rdir, "build", "QA_Issues.bcfzip"), "03_Mo_Hinh_3D_BIM/QA_Issues.bcfzip"),

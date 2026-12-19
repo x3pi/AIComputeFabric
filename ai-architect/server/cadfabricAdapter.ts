@@ -1515,57 +1515,66 @@ function buildAssetsAndDeliverables(projectId: string, projectDir: string, rev: 
     })
     .filter(Boolean) as Array<{ id: string; label: string; url: string; thumbUrl: string; relPath: string }>;
 
+  const dynamicIntCams = Array.isArray(spec.interior_cameras) ? spec.interior_cameras : [];
+  const camIdAt = (idx: number, fallbacks: string[]) => {
+    const dynId = dynamicIntCams[idx]?.id ? `${revPrefix}/ai_architect/${String(dynamicIntCams[idx].id)}` : null;
+    return dynId ? [dynId, ...fallbacks] : fallbacks;
+  };
   const interiorCandidates = [
     {
       id: 'cf-int-f1',
       shotPrefix: '05_',
       roomId: 'SP-F1-FRONT',
-      label: isUiResidential ? 'Phòng khách & Bếp Tầng 1' : 'Sảnh phục vụ Tầng 1',
+      label: dynamicIntCams[0]?.room_name || (isUiResidential ? 'Phòng khách & Bếp Tầng 1' : 'Sảnh phục vụ Tầng 1'),
       area: '24,0 m²',
-      storeyId: 'F1',
-      paths: [
+      storeyId: dynamicIntCams[0]?.storey_id || 'F1',
+      paths: camIdAt(0, [
         `${revPrefix}/sovereign_studio/renders/07_interior_hero.png`,
+        `${revPrefix}/ai_architect/05_interior_living_room.png`,
         `${revPrefix}/ai_architect/05_interior_rerender.png`,
         `${revPrefix}/archviz/renders/final/05_interior_restaurant_hall.png`,
         `${revPrefix}/renders/05_interior_restaurant_hall.png`,
-      ],
+      ]),
     },
     {
       id: 'cf-int-f2',
       shotPrefix: '06_',
       roomId: 'SP-F2-FRONT',
-      label: isUiResidential ? 'Phòng ngủ Master Tầng 2' : 'Không gian ẩm thực Tầng 2',
+      label: dynamicIntCams[1]?.room_name || (isUiResidential ? 'Phòng ngủ Master Tầng 2' : 'Không gian ẩm thực Tầng 2'),
       area: '22,5 m²',
-      storeyId: 'F2',
-      paths: [
+      storeyId: dynamicIntCams[1]?.storey_id || 'F2',
+      paths: camIdAt(1, [
+        `${revPrefix}/ai_architect/06_interior_master_elderly_suite.png`,
         `${revPrefix}/ai_architect/06_interior_rerender.png`,
         `${revPrefix}/archviz/renders/final/06_interior_f2_dining_lounge.png`,
         `${revPrefix}/renders/06_interior_f2_dining_lounge.png`,
-      ],
+      ]),
     },
     {
       id: 'cf-int-vip',
       shotPrefix: '08_',
       roomId: 'SP-F3-FRONT',
-      label: 'Phòng VIP Tầng 3',
+      label: dynamicIntCams[2]?.room_name || (isUiResidential ? 'Bếp & Phòng ăn' : 'Phòng VIP Tầng 3'),
       area: '15,6 m²',
-      storeyId: 'F3',
-      paths: [
+      storeyId: dynamicIntCams[2]?.storey_id || 'F3',
+      paths: camIdAt(2, [
+        `${revPrefix}/ai_architect/07_interior_kitchen_dining.png`,
         `${revPrefix}/renders/08_interior_vip_banquet_suite.png`,
         `${revPrefix}/ai_architect/08_interior_rerender.png`,
-      ],
+      ]),
     },
     {
       id: 'cf-int-atrium',
       shotPrefix: '09_',
       roomId: 'SP-F1-HALL',
-      label: 'Sảnh thang & giếng trời',
+      label: dynamicIntCams[3]?.room_name || 'Sảnh thang & giếng trời',
       area: '18,0 m²',
-      storeyId: 'F1',
-      paths: [
+      storeyId: dynamicIntCams[3]?.storey_id || 'F1',
+      paths: camIdAt(3, [
+        `${revPrefix}/ai_architect/09_interior_staircase_atrium.png`,
         `${revPrefix}/renders/09_interior_staircase_atrium.png`,
         `${revPrefix}/ai_architect/09_interior_rerender.png`,
-      ],
+      ]),
     },
   ];
 

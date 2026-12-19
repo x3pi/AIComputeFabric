@@ -9,26 +9,62 @@ from typing import Any
 from reportlab.lib import colors
 from reportlab.pdfbase import pdfmetrics
 
-from ..mep_drawings.iso3d_vector import _draw_iso_box, _iso_project
+from .arch_iso3d import (
+    _Prism,
+    _camera_basis,
+    _draw_prism,
+    _local_box,
+    _proj_uvd,
+    _sort_prisms_back_to_front,
+    _stair_prisms,
+)
 
 
 def spec_render_hash(spec: dict[str, Any]) -> str:
-    """Stable short SHA-256 of architectural/structural geometry for render cache lookup."""
+    """Stable short SHA-256 of architectural/interior/structural geometry for render cache lookup."""
     payload = {
         "site": spec.get("site") or {},
         "storeys": spec.get("storeys") or [],
+        "spaces": spec.get("spaces") or [],
         "walls": spec.get("walls") or [],
         "openings": spec.get("openings") or [],
         "fixtures": spec.get("fixtures") or [],
         "stairs": spec.get("stairs") or [],
         "exterior": spec.get("exterior") or {},
+        "palette": spec.get("palette") or {},
+        "facade_elements": spec.get("facade_elements") or [],
+        "railings": spec.get("railings") or [],
+        "interior_elements": spec.get("interior_elements") or [],
+        "interior_studio": spec.get("interior_studio") or {},
+        "interior_cameras": spec.get("interior_cameras") or [],
     }
     raw = json.dumps(payload, sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
     return hashlib.sha256(raw).hexdigest()[:12]
 
 
-def _sovereign_fallback_candidates(view_name: str, rev_dir: str) -> list[str]:
+def _sovereign_fallback_candidates(view_name: str, rev_dir: str, spec: dict[str, Any] | None = None) -> list[str]:
     rdir = os.path.join(rev_dir, "sovereign_studio", "renders")
+    aa_dir = os.path.join(rev_dir, "ai_architect")
+    if view_name.startswith("interior_cam_"):
+        idx_s = view_name.replace("interior_cam_", "")
+        cands: list[str] = []
+        if idx_s.isdigit():
+            idx = int(idx_s)
+            icams = (spec or {}).get("interior_cameras") or []
+            if 0 <= idx < len(icams) and isinstance(icams[idx], dict) and icams[idx].get("id"):
+                cands.append(os.path.join(aa_dir, str(icams[idx]["id"])))
+            if idx == 0:
+                cands.extend([
+                    os.path.join(aa_dir, "05_interior_living_room.png"),
+                    os.path.join(aa_dir, "05_interior_rerender.png"),
+                    os.path.join(rdir, "07_interior_hero.png"),
+                ])
+            elif idx == 1:
+                cands.extend([
+                    os.path.join(aa_dir, "06_interior_master_elderly_suite.png"),
+                    os.path.join(aa_dir, "06_interior_rerender.png"),
+                ])
+        return cands
     if view_name in ("persp_45_left", "persp_hero"):
         return [
             os.path.join(rdir, "final_02_angle_34_192spp.png"),
@@ -87,74 +123,228 @@ def get_or_render_view(
         if os.path.isfile(cached) and os.path.getsize(cached) > 512:
             return {"mode": "png", "png_path": cached, "view_name": view_name, "cache_hash": h}
         if not fast_vec:
-            for cand in _sovereign_fallback_candidates(view_name, rev_dir):
+            for cand in _sovereign_fallback_candidates(view_name, rev_dir, spec=spec):
                 if os.path.isfile(cand) and os.path.getsize(cand) > 512:
                     return {"mode": "png", "png_path": cand, "view_name": view_name, "cache_hash": h}
 
     return {"mode": "vector", "png_path": None, "view_name": view_name, "cache_hash": h}
 
 
+def _clamp_prism_to_room(p: _Prism, x_lo: float, x_hi: float, y_lo: float, y_hi: float) -> _Prism | None:
+    nx0 = max(x_lo, p.x0)
+    ny0 = max(y_lo, p.y0)
+    nx1 = min(x_hi, p.x0 + p.dx)
+    ny1 = min(y_hi, p.y0 + p.dy)
+    if nx1 - nx0 < 8.0 or ny1 - ny0 < 8.0 or p.dz < 6.0:
+        return None
+    return _Prism(
+        nx0, ny0, p.z0, nx1 - nx0, ny1 - ny0, p.dz,
+        p.top_hex, p.side_base_hex, p.stroke_hex, p.lw, p.alpha, p.category, p.face_overrides,
+    )
+
+
 def _draw_wc_cutaway_vector(c, spec: dict[str, Any], wc_space: dict[str, Any] | None, bx: float, by: float, bw: float, bh: float) -> None:
     rect = (wc_space or {}).get("rect_mm") or [0.0, 0.0, 2200.0, 2600.0]
-    x0, y0, w, d = [float(v) for v in rect]
-    sid = (wc_space or {}).get("storey_id", "F1")
+    x0, y0, w, d = [float(v) for v in rect[:4]]
+    sid = str((wc_space or {}).get("storey_id") or "F1")
+    st_obj = next((s for s in (spec.get("storeys") or []) if str(s.get("id") or "") == sid), None)
+    elev_mm = float((st_obj or {}).get("elevation_mm") or 0.0)
     h_wall = 2400.0
-    pts = [(x, y, z) for x in (x0, x0 + w) for y in (y0, y0 + d) for z in (-80.0, h_wall)]
-    uvs = [_iso_project(x, y, z) for x, y, z in pts]
-    u0, u1 = min(p[0] for p in uvs), max(p[0] for p in uvs)
-    v0, v1 = min(p[1] for p in uvs), max(p[1] for p in uvs)
-    sc = min((bw - 36.0) / max(800.0, u1 - u0), (bh - 36.0) / max(800.0, v1 - v0))
+    thk = 110.0
+
+    # Right-handed camera from SE-Top (+X, -Y, +Z) matching Blender's wc_3d camera.
+    V, R, U = _camera_basis(az_deg=-42.0, el_deg=30.0)
+
+    # Disjoint structural shell prisms: East (+X) and South (-Y) walls open toward camera.
+    struct_prisms: list[_Prism] = [
+        _Prism(x0 - thk, y0, -90.0, w + thk, d + thk, 90.0, "#CBD5E1", "#94A3B8", "#334155", 0.50, 1.0, "slab"),
+        _Prism(x0, y0, 0.0, w, d, 12.0, "#F1F5F9", "#CBD5E1", "#64748B", 0.35, 1.0, "floor"),
+        _Prism(x0 - thk, y0, 0.0, thk, d, h_wall, "#475569", "#F8FAFC", "#334155", 0.55, 1.0, "wall"),
+        _Prism(x0 - thk, y0 + d, 0.0, w + thk, thk, h_wall, "#475569", "#F1F5F9", "#334155", 0.55, 1.0, "wall"),
+    ]
+
+    # Recognizable multi-part compound sanitary fixtures strictly clamped inside room interior.
+    fx_prisms: list[_Prism] = []
+    rx_lo, rx_hi = x0 + 8.0, x0 + w - 8.0
+    ry_lo, ry_hi = y0 + 8.0, y0 + d - 8.0
+    for fx in spec.get("fixtures") or []:
+        if str(fx.get("storey_id") or "") != sid:
+            continue
+        pm = fx.get("pos_mm") or [0.0, 0.0]
+        px, py = float(pm[0]), float(pm[1])
+        if not (x0 - 150.0 <= px <= x0 + w + 150.0 and y0 - 150.0 <= py <= y0 + d + 150.0):
+            continue
+        raw_z = float(pm[2]) if len(pm) >= 3 else elev_mm
+        lz = max(12.0, (raw_z - elev_mm) if raw_z >= elev_mm - 50.0 else 12.0)
+        rot_deg = float(fx.get("rot_deg") or 0.0)
+        sku = str(fx.get("sku") or "").upper()
+        parts: list[_Prism] = []
+
+        if "TOILET" in sku:
+            # Match cad_symbols_2d.py: rot=0 -> cistern tank at +Y (back wall), bowl facing -Y
+            parts = [
+                _local_box(px, py, lz, 0.0, -90.0, 260.0, 360.0, 180.0, rot_deg, "#F8FAFC", "#E2E8F0", "#334155", 0.42),
+                _local_box(px, py, lz + 180.0, 0.0, -90.0, 380.0, 480.0, 240.0, rot_deg, "#FFFFFF", "#E2E8F0", "#334155", 0.45),
+                _local_box(px, py, lz + 420.0, 0.0, -80.0, 365.0, 430.0, 22.0, rot_deg, "#F8FAFC", "#CBD5E1", "#475569", 0.36),
+                _local_box(px, py, lz + 420.0, 0.0, 210.0, 380.0, 180.0, 360.0, rot_deg, "#FFFFFF", "#E2E8F0", "#334155", 0.45),
+                _local_box(px, py, lz + 780.0, 0.0, 210.0, 90.0, 40.0, 14.0, rot_deg, "#E2E8F0", "#94A3B8", "#475569", 0.30),
+            ]
+        elif "BASIN" in sku or "LAVABO" in sku:
+            # Snap mirror & faucet cleanly to nearest back wall (West -X or North +Y) so it never floats
+            d_west = abs(px - x0)
+            d_north = abs((y0 + d) - py)
+            if d_west < d_north and d_west < 850.0:
+                m_rot = -90.0
+                parts = [
+                    _local_box(px, py, lz + 380.0, 0.0, 0.0, 440.0, 600.0, 400.0, 0.0, "#D8B998", "#C89664", "#78350F", 0.45),
+                    _local_box(px, py, lz + 780.0, 0.0, 0.0, 460.0, 620.0, 28.0, 0.0, "#F8FAFC", "#CBD5E1", "#475569", 0.40),
+                    _local_box(px, py, lz + 808.0, 30.0, 0.0, 340.0, 420.0, 120.0, 0.0, "#FFFFFF", "#E2E8F0", "#334155", 0.44),
+                    _local_box(px, py, lz + 808.0, -165.0, 0.0, 36.0, 36.0, 150.0, 0.0, "#E2E8F0", "#94A3B8", "#334155", 0.32),
+                    _Prism(x0 + 8.0, py - 280.0, lz + 1160.0, 24.0, 560.0, 660.0, "#E0F2FE", "#BAE6FD", "#64748B", 0.45, 0.85, "mirror"),
+                ]
+            else:
+                parts = [
+                    _local_box(px, py, lz + 380.0, 0.0, 0.0, 600.0, 440.0, 400.0, rot_deg, "#D8B998", "#C89664", "#78350F", 0.45),
+                    _local_box(px, py, lz + 780.0, 0.0, 0.0, 620.0, 460.0, 28.0, rot_deg, "#F8FAFC", "#CBD5E1", "#475569", 0.40),
+                    _local_box(px, py, lz + 808.0, 0.0, -30.0, 420.0, 340.0, 120.0, rot_deg, "#FFFFFF", "#E2E8F0", "#334155", 0.44),
+                    _local_box(px, py, lz + 808.0, 0.0, 165.0, 36.0, 36.0, 150.0, rot_deg, "#E2E8F0", "#94A3B8", "#334155", 0.32),
+                    _local_box(px, py, lz + 1160.0, 0.0, 205.0, 560.0, 24.0, 660.0, rot_deg, "#E0F2FE", "#BAE6FD", "#64748B", 0.45, 0.85, "mirror"),
+                ]
+        elif "SHOWER" in sku:
+            parts = [
+                # Low stone curb strips along open edges
+                _local_box(px, py, lz, 0.0, 420.0, 880.0, 60.0, 70.0, rot_deg, "#E2E8F0", "#CBD5E1", "#475569", 0.38),
+                _local_box(px, py, lz, -420.0, -20.0, 60.0, 820.0, 70.0, rot_deg, "#E2E8F0", "#CBD5E1", "#475569", 0.38),
+                # Chrome riser pipe, mixer valve, horizontal shower arm & rain head
+                _local_box(px, py, lz + 860.0, 0.0, -370.0, 28.0, 28.0, 1220.0, rot_deg, "#E2E8F0", "#94A3B8", "#334155", 0.30),
+                _local_box(px, py, lz + 1020.0, 0.0, -360.0, 200.0, 60.0, 70.0, rot_deg, "#CBD5E1", "#94A3B8", "#334155", 0.35),
+                _local_box(px, py, lz + 2065.0, 0.0, -240.0, 30.0, 260.0, 26.0, rot_deg, "#E2E8F0", "#94A3B8", "#334155", 0.30),
+                _local_box(px, py, lz + 2040.0, 0.0, -110.0, 240.0, 240.0, 22.0, rot_deg, "#CBD5E1", "#64748B", "#334155", 0.38),
+                # Translucent frameless tempered-glass screen + top chrome stabilizer bar
+                _local_box(px, py, lz + 70.0, 0.0, 420.0, 880.0, 22.0, 1920.0, rot_deg, "#BAE6FD", "#BAE6FD", "#0284C7", 0.42, 0.32, "glazing"),
+                _local_box(px, py, lz + 1990.0, 0.0, 420.0, 890.0, 26.0, 26.0, rot_deg, "#CBD5E1", "#64748B", "#334155", 0.35),
+            ]
+
+        for p_raw in parts:
+            pc = _clamp_prism_to_room(p_raw, rx_lo, rx_hi, ry_lo, ry_hi)
+            if pc is not None:
+                fx_prisms.append(pc)
+
+    all_prisms = struct_prisms + fx_prisms
+    us, vs = [], []
+    for p in all_prisms:
+        for px_c in (p.x0, p.x0 + p.dx):
+            for py_c in (p.y0, p.y0 + p.dy):
+                for pz_c in (p.z0, p.z0 + p.dz):
+                    u_c, v_c, _ = _proj_uvd((px_c, py_c, pz_c), V, R, U)
+                    us.append(u_c)
+                    vs.append(v_c)
+    u0, u1 = min(us), max(us)
+    v0, v1 = min(vs), max(vs)
+    sc = min((bw - 32.0) / max(800.0, u1 - u0), (bh - 32.0) / max(800.0, v1 - v0))
     cx_b, cy_b = bx + bw * 0.5, by + bh * 0.5
     cu, cv = 0.5 * (u0 + u1), 0.5 * (v0 + v1)
 
-    def _proj(x: float, y: float, z: float) -> tuple[float, float]:
-        u, v, _ = _iso_project(x, y, z)
-        return cx_b + (u - cu) * sc, cy_b + (v - cv) * sc
+    def _screen(x: float, y: float, z: float) -> tuple[float, float]:
+        u_s, v_s, _ = _proj_uvd((x, y, z), V, R, U)
+        return cx_b + (u_s - cu) * sc, cy_b + (v_s - cv) * sc
 
-    _draw_iso_box(c, (x0, y0, -80.0), (w, d, 80.0), _proj, "#0284C7", "#E0F2FE", 0.7)
-    _draw_iso_box(c, (x0, y0 + d - 120.0, 0.0), (w, 120.0, h_wall), _proj, "#334155", "#F8FAFC", 0.65)
-    _draw_iso_box(c, (x0, y0, 0.0), (120.0, d, h_wall), _proj, "#334155", "#F1F5F9", 0.65)
+    # 1. Structural shell sorted strictly back-to-front
+    for p in _sort_prisms_back_to_front(struct_prisms, V, R, U, 0.0):
+        _draw_prism(c, p, 0.0, V, _screen)
 
-    for fx in spec.get("fixtures") or []:
-        if fx.get("storey_id") != sid:
-            continue
-        px, py = (fx.get("pos_mm") or [0, 0])[:2]
-        if x0 - 150.0 <= px <= x0 + w + 150.0 and y0 - 150.0 <= py <= y0 + d + 150.0:
-            sku = str(fx.get("sku") or "").upper()
-            if "TOILET" in sku:
-                _draw_iso_box(c, (px - 190, py - 340, 0.0), (380, 680, 740), _proj, "#1D4ED8", "#FFFFFF", 0.8)
-            elif "BASIN" in sku or "LAVABO" in sku:
-                _draw_iso_box(c, (px - 280, py - 220, 400.0), (560, 440, 420), _proj, "#0F766E", "#ECFEFF", 0.8)
-            elif "SHOWER" in sku:
-                _draw_iso_box(c, (px - 420, py - 420, 0.0), (840, 840, 2000.0), _proj, "#0284C7", "#E0F2FE", 0.55)
+    # 2. Subtle 300x600 floor tile grout lines & 300mm horizontal wall tile courses on back inner faces
+    c.saveState()
+    c.setStrokeColor(colors.HexColor("#CBD5E1"))
+    c.setLineWidth(0.30)
+    gx = x0 + 300.0
+    while gx < x0 + w - 10.0:
+        pa, pb = _screen(gx, y0, 12.5), _screen(gx, y0 + d, 12.5)
+        c.line(pa[0], pa[1], pb[0], pb[1])
+        gx += 300.0
+    gy = y0 + 600.0
+    while gy < y0 + d - 10.0:
+        pa, pb = _screen(x0, gy, 12.5), _screen(x0 + w, gy, 12.5)
+        c.line(pa[0], pa[1], pb[0], pb[1])
+        gy += 600.0
+    gz = 300.0
+    while gz < h_wall - 10.0:
+        pa, pb = _screen(x0 + 0.5, y0, gz), _screen(x0 + 0.5, y0 + d, gz)
+        c.line(pa[0], pa[1], pb[0], pb[1])
+        pc_pt, pd_pt = _screen(x0, y0 + d - 0.5, gz), _screen(x0 + w, y0 + d - 0.5, gz)
+        c.line(pc_pt[0], pc_pt[1], pd_pt[0], pd_pt[1])
+        gz += 300.0
+    c.restoreState()
+
+    # 3. Depth-sorted compound fixtures (opaque items & translucent shower glass in true occlusion order)
+    for p in _sort_prisms_back_to_front(fx_prisms, V, R, U, 0.0):
+        _draw_prism(c, p, 0.0, V, _screen)
 
 
 def _draw_stair_cutaway_vector(c, stair_it: dict[str, Any] | None, bx: float, by: float, bw: float, bh: float, mirror_x: bool = False) -> None:
-    rect = (stair_it or {}).get("rect_mm") or [0.0, 0.0, 2400.0, 3800.0]
-    w, d = float(rect[2]), float(rect[3])
-    n_steps = 11
-    h_tot = 3400.0
-    step_d = d / n_steps
-    step_h = h_tot / n_steps
-    pts = [(x, y, z) for x in (0.0, w) for y in (0.0, d) for z in (0.0, h_tot)]
-    uvs = [_iso_project((w - x) if mirror_x else x, y, z) for x, y, z in pts]
-    u0, u1 = min(p[0] for p in uvs), max(p[0] for p in uvs)
-    v0, v1 = min(p[1] for p in uvs), max(p[1] for p in uvs)
-    sc = min((bw - 30.0) / max(800.0, u1 - u0), (bh - 30.0) / max(800.0, v1 - v0))
+    st_src = dict(stair_it or {})
+    rect = st_src.get("rect_mm") or [0.0, 0.0, 2400.0, 3800.0]
+    x0, y0, w, d = [float(v) for v in rect[:4]]
+    st_src["rect_mm"] = [x0, y0, w, d]
+    h_tot = float(st_src.get("total_rise_mm") or 3400.0)
+    thk = 110.0
+
+    V, R, U = _camera_basis(az_deg=-138.0 if mirror_x else -42.0, el_deg=28.0)
+
+    wall_h_st = h_tot + 200.0
+    prisms: list[_Prism] = [
+        _Prism(x0 - thk, y0, -90.0, w + 2.0 * thk, d + thk, 90.0, "#CBD5E1", "#94A3B8", "#334155", 0.50, 1.0, "slab"),
+        _Prism(x0 - thk, y0 + d, 0.0, w + 2.0 * thk, thk, wall_h_st, "#475569", "#F1F5F9", "#334155", 0.50, 1.0, "wall"),
+    ]
+    if mirror_x:
+        prisms.append(_Prism(x0 + w, y0, 0.0, thk, d, wall_h_st, "#475569", "#F8FAFC", "#334155", 0.50, 1.0, "wall"))
+    else:
+        prisms.append(_Prism(x0 - thk, y0, 0.0, thk, d, wall_h_st, "#475569", "#F8FAFC", "#334155", 0.50, 1.0, "wall"))
+
+    step_prisms = _stair_prisms(st_src, h_tot)
+    prisms.extend(step_prisms)
+
+    # Subtle steel handrail posts along inner stair edge + continuous top rail segments
+    rail_tops: list[tuple[float, float, float]] = []
+    for p_st in step_prisms[::3]:
+        if p_st.dx >= 150.0 and p_st.dy >= 150.0:
+            px_r = p_st.x0 + p_st.dx * 0.5
+            py_r = p_st.y0 + p_st.dy * 0.5
+            pz_r = p_st.z0 + p_st.dz + 760.0
+            rail_tops.append((px_r, py_r, pz_r))
+            prisms.append(_Prism(px_r - 16.0, py_r - 16.0, p_st.z0 + p_st.dz, 32.0, 32.0, 760.0, "#94A3B8", "#64748B", "#334155", 0.30, 0.92, "railing"))
+
+    us, vs = [], []
+    for p in prisms:
+        for px_c in (p.x0, p.x0 + p.dx):
+            for py_c in (p.y0, p.y0 + p.dy):
+                for pz_c in (p.z0, p.z0 + p.dz):
+                    u_c, v_c, _ = _proj_uvd((px_c, py_c, pz_c), V, R, U)
+                    us.append(u_c)
+                    vs.append(v_c)
+    u0, u1 = min(us), max(us)
+    v0, v1 = min(vs), max(vs)
+    sc = min((bw - 28.0) / max(800.0, u1 - u0), (bh - 28.0) / max(800.0, v1 - v0))
     cx_b, cy_b = bx + bw * 0.5, by + bh * 0.5
     cu, cv = 0.5 * (u0 + u1), 0.5 * (v0 + v1)
 
-    def _proj(x: float, y: float, z: float) -> tuple[float, float]:
-        xr = (w - x) if mirror_x else x
-        u, v, _ = _iso_project(xr, y, z)
-        return cx_b + (u - cu) * sc, cy_b + (v - cv) * sc
+    def _screen(x: float, y: float, z: float) -> tuple[float, float]:
+        u_s, v_s, _ = _proj_uvd((x, y, z), V, R, U)
+        return cx_b + (u_s - cu) * sc, cy_b + (v_s - cv) * sc
 
-    for i in range(n_steps):
-        _draw_iso_box(c, (0.0, i * step_d, i * step_h), (w * 0.48, step_d, step_h), _proj, "#0F172A", "#E2E8F0", 0.55)
-    c.setStrokeColor(colors.HexColor("#92400E"))
-    c.setLineWidth(1.4)
-    p0, p1 = _proj(w * 0.46, 0.0, 900.0), _proj(w * 0.46, d, h_tot + 900.0)
-    c.line(p0[0], p0[1], p1[0], p1[1])
+    for p in _sort_prisms_back_to_front(prisms, V, R, U, 0.0):
+        _draw_prism(c, p, 0.0, V, _screen)
+    # Connect consecutive handrail post tops within the same flight
+    if len(rail_tops) >= 2:
+        c.saveState()
+        c.setStrokeColor(colors.HexColor("#78350F"))
+        c.setLineWidth(1.35)
+        c.setLineCap(1)
+        for a_pt, b_pt in zip(rail_tops[:-1], rail_tops[1:]):
+            if abs(a_pt[2] - b_pt[2]) < 900.0 and (abs(a_pt[0] - b_pt[0]) < 1500.0 and abs(a_pt[1] - b_pt[1]) < 1500.0):
+                qa, qb = _screen(*a_pt), _screen(*b_pt)
+                c.line(qa[0], qa[1], qb[0], qb[1])
+        c.restoreState()
 
 
 def _fit_image_rect(ix: float, iy: float, iw: float, ih: float, w_px: float, h_px: float) -> tuple[float, float, float, float]:
@@ -205,7 +395,59 @@ def draw_3d_meta_overlay(
     kind = str(meta.get("kind") or "")
     c.saveState()
 
-    if kind == "plan_color":
+    if kind == "exploded_storeys":
+        st_items = [s for s in (meta.get("storeys") or []) if isinstance(s, dict)]
+        if st_items:
+            pill_w = min(168.0, max(124.0, iw * 0.22))
+            pill_h = 26.0
+            pill_x = ix + iw - pill_w - 8.0
+            anchors = []
+            for st in st_items:
+                ax, ay = _uv(float(st.get("u", 0.65)), float(st.get("v", 0.5)))
+                ax = max(ix + 12.0, min(pill_x - 10.0, ax))
+                ay = max(iy + 12.0, min(iy + ih - 12.0, ay))
+                anchors.append((st, ax, ay))
+            anchors.sort(key=lambda t: t[2])
+            ys = [max(iy + 10.0, min(iy + ih - pill_h - 10.0, a[2] - 0.5 * pill_h)) for a in anchors]
+            for k in range(1, len(ys)):
+                if ys[k] < ys[k - 1] + pill_h + 7.0:
+                    ys[k] = ys[k - 1] + pill_h + 7.0
+            if ys and ys[-1] > iy + ih - pill_h - 10.0:
+                shift = ys[-1] - (iy + ih - pill_h - 10.0)
+                ys = [y - shift for y in ys]
+            for k in range(len(ys) - 2, -1, -1):
+                if ys[k] > ys[k + 1] - (pill_h + 7.0):
+                    ys[k] = ys[k + 1] - (pill_h + 7.0)
+            for (st, ax, ay), py in zip(anchors, ys):
+                py = max(iy + 6.0, min(iy + ih - pill_h - 6.0, py))
+                py_mid = py + 0.5 * pill_h
+                is_r = bool(st.get("is_roof"))
+                accent = "#475569" if is_r else "#1E3A8A"
+                c.setStrokeColor(colors.HexColor(accent))
+                c.setLineWidth(0.75)
+                c.line(ax, ay, pill_x - 9.0, py_mid)
+                c.line(pill_x - 9.0, py_mid, pill_x, py_mid)
+                c.setFillColor(colors.HexColor(accent))
+                c.circle(ax, ay, 2.0, fill=1, stroke=0)
+
+                c.setFillColor(colors.Color(0.973, 0.980, 0.988, alpha=0.96))
+                c.setStrokeColor(colors.HexColor(accent))
+                c.setLineWidth(0.7)
+                c.roundRect(pill_x, py, pill_w, pill_h, 2.5, fill=1, stroke=1)
+                c.setFillColor(colors.HexColor("#0F172A"))
+                c.setFont(f_bld, 5.9)
+                lbl1 = f"{st.get('title') or st.get('sid')} ({st.get('sid')})"
+                while len(lbl1) > 6 and pdfmetrics.stringWidth(lbl1, f_bld, 5.9) > pill_w - 9.0:
+                    lbl1 = lbl1[:-2] + "…"
+                c.drawString(pill_x + 4.5, py + 14.8, lbl1)
+                c.setFillColor(colors.HexColor("#334155"))
+                c.setFont(f_reg, 5.2)
+                elev_m = float(st.get("elev_m") or 0.0)
+                area_m2 = float(st.get("area_m2") or 0.0)
+                lbl2 = f"Cốt {elev_m:+.2f}m" if is_r else f"Cốt {elev_m:+.2f}m · {area_m2:.1f} m²"
+                c.drawString(pill_x + 4.5, py + 4.8, lbl2)
+
+    elif kind == "plan_color":
         fp_uv = meta.get("footprint_uv") or [0.1, 0.1, 0.9, 0.9]
         x0, y0 = _uv(fp_uv[0], fp_uv[1])
         x1, y1 = _uv(fp_uv[2], fp_uv[3])

@@ -305,6 +305,109 @@ class TestArchDossierSheets(unittest.TestCase):
                 self.assertEqual(la.get("overlap_count"), 0, f"{code} overlaps: {la.get('overlaps')}")
                 self.assertEqual(la.get("overflow_count"), 0, f"{code} overflows: {la.get('overflows')}")
 
+    def test_interior_persp_sheet_kt06_png_legend_and_pitched_iso_roof(self):
+        import json
+        from PIL import Image
+        from pypdf import PdfReader
+        from ai_architect_backend.arch import interior_studio
+        from ai_architect_backend.arch.dossier import arch_iso3d, render_bridge as _rb
+        from ai_architect_backend.arch.dossier.master_assembler import _render_single_direct_pdf
+        from ai_architect_backend.arch.dossier import sheet_kit as _sk
+        from ai_architect_backend.arch.nl_planner import compile_building_program_to_spec
+        from reportlab.pdfgen import canvas as _canvas
+
+        with tempfile.TemporaryDirectory() as tmp:
+            pdir = os.path.join(tmp, "proj_int_1f")
+            rdir = os.path.join(pdir, "revisions", "rev1")
+            os.makedirs(os.path.join(rdir, "drawings"), exist_ok=True)
+            sp = compile_building_program_to_spec(
+                {"name": "Nha Vuon 1F", "width_m": 12.0, "depth_m": 10.0, "floors": 1, "roof_type": "nhat", "bedrooms": 3},
+                project_id="PINT1",
+            )
+            sp = interior_studio.synthesize_interior_studio(sp)
+            with open(os.path.join(rdir, "design_spec.json"), "w", encoding="utf-8") as f:
+                json.dump(sp, f, ensure_ascii=False)
+
+            # 1. Verify INTERIOR_PERSP sheet exists & renders cleanly with 0 overlaps/overflows
+            plan = plan_arch_sheets(sp, mode="full")
+            int_items = [it for it in plan if it.get("kind") == "INTERIOR_PERSP"]
+            self.assertEqual(len(int_items), 1)
+            int_code = int_items[0]["code"]
+            sr_int = _render_single_direct_pdf(pdir, "rev1", int_code, os.path.join(tmp, "int_persp.pdf"))
+            la_int = sr_int.get("ledger_audit") or {}
+            self.assertTrue(la_int.get("ok"), f"{int_code} failed: {la_int}")
+            self.assertEqual(la_int.get("overlap_count"), 0, f"{int_code} overlaps: {la_int.get('overlaps')}")
+            self.assertEqual(la_int.get("overflow_count"), 0, f"{int_code} overflows: {la_int.get('overflows')}")
+
+            # 2. Verify KT-06 keeps color legend & area table even when plan_color_F1.png exists in cache
+            h = _rb.spec_render_hash(sp)
+            cache_dir = os.path.join(rdir, "dossier_renders", h)
+            os.makedirs(cache_dir, exist_ok=True)
+            Image.new("RGB", (600, 800), (230, 238, 245)).save(os.path.join(cache_dir, "plan_color_F1.png"))
+            prev_fast = os.environ.get("DOSSIER_FAST_VECTOR_3D")
+            os.environ["DOSSIER_FAST_VECTOR_3D"] = "0"
+            try:
+                kt06_pdf = os.path.join(tmp, "kt06_cached.pdf")
+                from ai_architect_backend.arch.dossier import arch_sheets as _as
+                from ai_architect_backend.arch.drawings_2d import _register_pdf_fonts
+                f_reg, f_bld = _register_pdf_fonts()
+                plan_by_code = {str(it["code"]): it for it in plan}
+                c = _canvas.Canvas(kt06_pdf, pagesize=_sk.A3_LANDSCAPE)
+                _as.render_single_arch_sheet_item(c, sp, plan_by_code["KT-06"], plan, {}, f_reg, f_bld, rev_dir=rdir)
+                c.save()
+                txt = (PdfReader(kt06_pdf).pages[0].extract_text() or "").upper()
+                self.assertIn("CHÚ GIẢI MÀU CÔNG NĂNG", txt)
+                self.assertIn("THỐNG KÊ DIỆN TÍCH CÔNG NĂNG", txt)
+            finally:
+                if prev_fast is None:
+                    os.environ.pop("DOSSIER_FAST_VECTOR_3D", None)
+                else:
+                    os.environ["DOSSIER_FAST_VECTOR_3D"] = prev_fast
+
+            # 3. Verify arch_iso3d renders pitched roof cleanly for pitched_tile house
+            pdf_iso = os.path.join(tmp, "iso_pitched.pdf")
+            c2 = _canvas.Canvas(pdf_iso, pagesize=_sk.A3_LANDSCAPE)
+            res_iso = arch_iso3d.draw_architectural_axonometric(
+                c2, sp, _sk.WORK_X0, _sk.WORK_Y0 + 38.0, _sk.WORK_W, _sk.WORK_H - 42.0,
+                view_name="exploded_storeys", f_reg="Helvetica", f_bld="Helvetica-Bold",
+            )
+            c2.save()
+            self.assertTrue(res_iso["ok"])
+            self.assertGreater(res_iso["prism_count"], 20)
+
+    def test_wc_stair_vector_cutaways_and_blender_fastops_present(self):
+        from reportlab.pdfgen import canvas as _canvas
+        from ai_architect_backend.arch.dossier import render_bridge as _rb, sheet_kit as _sk
+        from ai_architect_backend.arch.mep_drawings.iso3d_vector import draw_building_plumbing_iso3d, draw_wc_iso3d
+        from ai_architect_backend.arch.nl_planner import compile_building_program_to_spec
+
+        # 1. Confirm blender_fastops.py exists in backend arch package for headless Blender --build-from-spec
+        arch_dir = os.path.dirname(_rb.__file__)
+        fastops_path = os.path.join(os.path.dirname(arch_dir), "blender_fastops.py")
+        self.assertTrue(os.path.isfile(fastops_path), f"Missing {fastops_path}")
+
+        sp = compile_building_program_to_spec(
+            {"name": "WC Cutaway Test 2F", "width_m": 5.0, "depth_m": 15.5, "floors": 2, "roof_type": "flat", "bedrooms": 3},
+            project_id="TEST-WC-CUT",
+        )
+        wc_space = next(s for s in (sp.get("spaces") or []) if "wc" in str(s.get("kind") or "").lower())
+        stair_it = (sp.get("stairs") or [None])[0]
+
+        with tempfile.TemporaryDirectory() as tmp:
+            pdf_out = os.path.join(tmp, "wc_stair_mep_vec.pdf")
+            c = _canvas.Canvas(pdf_out, pagesize=_sk.A3_LANDSCAPE)
+            led = _sk.attach_ledger(c)
+            led.set_page_code("VEC-WC-ST")
+            _rb._draw_wc_cutaway_vector(c, sp, wc_space, 30.0, 260.0, 320.0, 260.0)
+            _rb._draw_stair_cutaway_vector(c, stair_it, 370.0, 260.0, 320.0, 260.0, mirror_x=False)
+            _rb._draw_stair_cutaway_vector(c, stair_it, 710.0, 260.0, 320.0, 260.0, mirror_x=True)
+            draw_wc_iso3d(c, sp, wc_space, "drainage", 30.0, 20.0, 320.0, 220.0, "Helvetica", "Helvetica-Bold", "3D DRAIN")
+            draw_wc_iso3d(c, sp, wc_space, "supply", 370.0, 20.0, 320.0, 220.0, "Helvetica", "Helvetica-Bold", "3D SUPPLY")
+            draw_building_plumbing_iso3d(c, sp, "supply", 710.0, 20.0, 320.0, 220.0, "Helvetica", "Helvetica-Bold")
+            c.showPage()
+            c.save()
+            self.assertGreater(os.path.getsize(pdf_out), 2500)
+
 
 if __name__ == "__main__":
     unittest.main()

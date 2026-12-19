@@ -42,6 +42,7 @@ from . import arch_details as _ad
 from . import opening_details as _od
 from . import render_bridge as _rb
 from . import sheet_kit as _sk
+from .dossier_standard import derive_project_dossier_profile
 
 _TOC_CAPACITY_SINGLE_PAGE = 88
 
@@ -134,22 +135,30 @@ def _occupied_storeys(spec: dict[str, Any], mode: str = "full") -> list[dict[str
 
 
 def _has_gate_or_front_yard(spec: dict[str, Any]) -> bool:
-    if spec.get("vn_gate_fence") or spec.get("landscape_elements"):
-        return True
-    site = spec.get("site") or {}
-    return float(site.get("front_setback_mm") or 0.0) >= 600.0
+    return bool(derive_project_dossier_profile(spec)["has_gate_fence"])
 
 
 def plan_arch_sheets(spec: dict[str, Any], mode: str = "full") -> list[dict[str, Any]]:
     """Dynamically plan architectural drawing sheets with strictly sequential `KT-01 .. KT-NN` numbering."""
+    prof = derive_project_dossier_profile(spec)
     occ = _occupied_storeys(spec, mode=mode)
+    exploded_title = (
+        "PHỐI CẢNH TÁCH LỚP MÁI & KHÔNG GIAN TẦNG TRỆT"
+        if prof["is_single_storey"]
+        else "PHỐI CẢNH TÁCH TẦNG THEO TRỤC Z"
+    )
+    color_plan_title = (
+        "MẶT BẰNG PHỐI MÀU CÔNG NĂNG TẦNG TRỆT"
+        if prof["is_single_storey"]
+        else "MẶT BẰNG PHỐI MÀU CÔNG NĂNG CÁC TẦNG"
+    )
     items: list[dict[str, Any]] = [
         {"title": "BÌA - DANH MỤC BẢN VẼ KIẾN TRÚC", "group": "G0", "kind": "COVER_TOC", "toc_page": 0, "scale": "Không TL"},
         {"title": "KÝ HIỆU CHUNG, TỪ VIẾT TẮT & HATCH VẬT LIỆU", "group": "G0", "kind": "LEGEND_SYMBOLS", "scale": "Không TL"},
         {"title": "PHỐI CẢNH TỔNG THỂ 45° GÓC TRÁI", "group": "G1", "kind": "AXON_VIEW", "view_name": "persp_45_left", "scale": "Phối cảnh"},
         {"title": "PHỐI CẢNH TỔNG THỂ 45° GÓC PHẢI", "group": "G1", "kind": "AXON_VIEW", "view_name": "persp_45_right", "scale": "Phối cảnh"},
-        {"title": "PHỐI CẢNH TÁCH TẦNG THEO TRỤC Z", "group": "G1", "kind": "AXON_VIEW", "view_name": "exploded_storeys", "scale": "Trục đo"},
-        {"title": "MẶT BẰNG PHỐI MÀU CÔNG NĂNG CÁC TẦNG", "group": "G1", "kind": "PLAN_COLOR", "scale": "Theo BV"},
+        {"title": exploded_title, "group": "G1", "kind": "AXON_VIEW", "view_name": "exploded_storeys", "scale": "Trục đo"},
+        {"title": color_plan_title, "group": "G1", "kind": "PLAN_COLOR", "scale": "Theo BV"},
         {"title": "MẶT BẰNG TỔNG THỂ KHU ĐẤT & CHỈ TIÊU KT", "group": "G1", "kind": "SITE_PLAN", "scale": "1 : 100"},
     ]
     if _has_gate_or_front_yard(spec):
@@ -196,6 +205,13 @@ def plan_arch_sheets(spec: dict[str, Any], mode: str = "full") -> list[dict[str,
         "kind": "FURN_SCHED",
         "scale": "Bảng TK",
     })
+    if mode != "permit":
+        items.append({
+            "title": "PHỐI CẢNH NỘI THẤT 3D CÁC KHÔNG GIAN CHÍNH",
+            "group": "G2",
+            "kind": "INTERIOR_PERSP",
+            "scale": "Phối cảnh 3D",
+        })
     items.append({
         "title": "MẶT BẰNG MÁI & HỆ THOÁT NƯỚC MÁI CHI TIẾT",
         "group": "G2",
@@ -205,10 +221,10 @@ def plan_arch_sheets(spec: dict[str, Any], mode: str = "full") -> list[dict[str,
     })
 
     elev_sides = [
-        ("front", "MẶT ĐỨNG CHÍNH (TRỤC A-B)"),
-        ("right", "MẶT ĐỨNG BÊN PHẢI (TRỤC 1-5)"),
-        ("rear", "MẶT ĐỨNG SAU (TRỤC B-A)"),
-        ("left", "MẶT ĐỨNG BÊN TRÁI (TRỤC 5-1)"),
+        ("front", f"MẶT ĐỨNG CHÍNH (TRỤC {prof['front_axis_span']})"),
+        ("right", f"MẶT ĐỨNG BÊN PHẢI (TRỤC {prof['right_axis_span']})"),
+        ("rear", f"MẶT ĐỨNG SAU (TRỤC {prof['rear_axis_span']})"),
+        ("left", f"MẶT ĐỨNG BÊN TRÁI (TRỤC {prof['left_axis_span']})"),
     ]
     for side, nm in elev_sides:
         it_el: dict[str, Any] = {"title": nm, "group": "G3", "kind": "ELEV", "side": side, "scale": "1 : 75"}
@@ -223,8 +239,13 @@ def plan_arch_sheets(spec: dict[str, Any], mode: str = "full") -> list[dict[str,
         "idx": 0,
         "scale": "1 : 25",
     })
+    ws2_title = (
+        "KHAI TRIỂN MẶT CẮT TƯỜNG BAN CÔNG, GỜ NƯỚC & LAM CHẮN NẮNG"
+        if (prof["has_balcony"] or prof["has_louvers"])
+        else "KHAI TRIỂN MẶT CẮT TƯỜNG NGOÀI, BẬU CỬA SỔ & DIỀM MÁI THU NƯỚC"
+    )
     items.append({
-        "title": "KHAI TRIỂN MẶT CẮT TƯỜNG BAN CÔNG, GỜ NƯỚC & LAM CHẮN NẮNG",
+        "title": ws2_title,
         "group": "G3",
         "kind": "WALL_SEC",
         "idx": 1,
@@ -1233,10 +1254,11 @@ def _render_fence_elev_and_sec_sheet(c, spec: dict[str, Any], f_reg: str, f_bld:
         [_sk.TableColumn("Cấu kiện Tường rào", 112.0, "left"), _sk.TableColumn("Quy cách vật liệu & Thi công", rw - 112.0, "left")],
         font_reg=f_reg, font_bld=f_bld, font_size=5.6, row_pad_y=2.2, max_lines_per_cell=2,
     )
+    prof_f = derive_project_dossier_profile(spec)
     tbl.draw_rows_fit(c, rx, _sk.WORK_Y1 - 10.0, _sk.WORK_Y0 + 180.0, [
-        {"cells": ["Móng băng tường rào", "BTCT M250 rộng 900mm, cao 250mm trên lót BT B10 dày 100mm"]},
-        {"cells": ["Đà kiềng & Cột rào", "Cột BTCT 220×220 / 400×400 @2.8m · Đà kiềng 220×300 M250"]},
-        {"cells": ["Tường xây chân rào", "Gạch đặc xây vữa XM M75 dày 200mm cao 800mm + Giằng mũ"]},
+        {"cells": ["Móng băng tường rào", f"BTCT {prof_f['concrete_display']} rộng 900mm, cao 250mm trên lót BT B10 dày 100mm"]},
+        {"cells": ["Đà kiềng & Cột rào", f"Cột BTCT 220×220 / 400×400 @2.8m · Đà kiềng 220×300 {prof_f['concrete_code']}"]},
+        {"cells": ["Tường xây chân rào", f"Gạch đặc xây vữa XM M75 dày {prof_f['ext_wall_thk_mm']}mm cao 800mm + Giằng mũ"]},
         {"cells": ["Khung song thoáng", gm["fence_label"]]},
         {"cells": ["Khe lún tường rào", "Bố trí khe co giãn rộng 20mm chèn bitum mỗi 12–15m dài"]},
     ])
@@ -1692,14 +1714,16 @@ def _render_dynamic_wall_section_sheet(
     f_reg: str,
     f_bld: str,
 ) -> None:
-    """Render 100% `spec['storeys']`-driven Facade Wall Section (`idx=0` Porch/Entry vs `idx=1` Balcony/Louver)."""
+    """Render 100% `spec['storeys']`-driven Facade Wall Section (`idx=0` Porch/Entry vs `idx=1` Balcony/Eave)."""
+    prof = derive_project_dossier_profile(spec)
+    has_balc_or_louver = bool(prof["has_balcony"] or prof["has_louvers"])
     ws_idx = int(item.get("idx") or 0)
     occ = _occupied_storeys(spec)
     if not occ:
         occ = [{"id": "F1", "name_vi": "Tầng 1", "elevation_mm": 0.0, "height_mm": 3600.0}]
 
     top_mm = max(float(s.get("elevation_mm") or 0.0) + float(s.get("height_mm") or 3400.0) for s in occ)
-    parapet_mm = 900.0
+    parapet_mm = 450.0 if prof["is_steel_roof"] else 900.0
     tot_h_mm = top_mm + parapet_mm + 600.0
 
     lx, ly, lw, lh = _sk.WORK_X0, _sk.WORK_Y0 + 8.0, 520.0, _sk.WORK_H - 14.0
@@ -1712,8 +1736,10 @@ def _render_dynamic_wall_section_sheet(
     sc = min((lh - 110.0) / max(4500.0, tot_h_mm), 0.115)
     y0_z = ly + 78.0
     wall_x = lx + 215.0
-    w_thk = max(11.0, 200.0 * sc)
-    slab_thk = max(7.0, 120.0 * sc)
+    ext_w_mm = int(prof["ext_wall_thk_mm"])
+    sl_thk_mm = int(prof["typical_slab_thk_mm"])
+    w_thk = max(11.0, ext_w_mm * sc)
+    slab_thk = max(7.0, sl_thk_mm * sc)
     beam_h = max(14.0, 350.0 * sc)
     mk_map = opening_mark_map(spec, cat_items)
     front_door_mk = next((m for m in mk_map.values() if m.startswith("Đ")), "Đ1")
@@ -1731,69 +1757,85 @@ def _render_dynamic_wall_section_sheet(
         yb = y0_z + z_bot * sc
         yt = y0_z + z_top * sc
 
-        # Interior RC Floor Slab & Perimeter RC Beam at top of storey
-        _sk.draw_material_hatch_box(c, lx + 48.0, yt - slab_thk, (wall_x + w_thk) - (lx + 48.0), slab_thk, "rc", border_w=0.75)
+        # Interior RC Floor Slab / Ring-Beam at top of storey
+        if not (fl_i == len(occ) - 1 and prof["is_steel_roof"] and not prof["has_rc_roof_slab"]):
+            _sk.draw_material_hatch_box(c, lx + 48.0, yt - slab_thk, (wall_x + w_thk) - (lx + 48.0), slab_thk, "rc", border_w=0.75)
         _sk.draw_material_hatch_box(c, wall_x, yt - beam_h, w_thk, beam_h, "rc", border_w=0.8)
 
         if ws_idx == 0:
-            # SHEET 1: Main Entry Axis — F1 Entry Steps + High Main Door + RC Porch Canopy; Upper Windows + Sill Spandrels
+            # SHEET 1: Main Entry Axis — F1 Entry Steps + Main Door + Porch Canopy; Upper Windows + Sill Spandrels
             if fl_i == 0:
-                # 3 Granite Entry Steps outside (right of wall_x + w_thk)
-                for si_st in range(3):
+                n_st_draw = min(4, max(1, int(prof["entry_step_count"])))
+                for si_st in range(n_st_draw):
                     sx_s = wall_x + w_thk + si_st * 22.0
-                    sh_s = (3 - si_st) * 6.5
+                    sh_s = (n_st_draw - si_st) * (20.0 / n_st_draw)
                     _sk.draw_material_hatch_box(c, sx_s, yb - 20.0, 22.0, sh_s, "brick", border_w=0.65)
-                # Main Door Glazing + RC Entrance Canopy Awning with Drip Groove
                 door_top_y = min(yt - beam_h, yb + 2700.0 * sc)
                 _sk.draw_material_hatch_box(c, wall_x + w_thk * 0.3, yb, w_thk * 0.4, max(12.0, door_top_y - yb), "glass", border_w=0.65)
                 if door_top_y < yt - beam_h - 2.0:
                     _sk.draw_material_hatch_box(c, wall_x, door_top_y, w_thk, (yt - beam_h) - door_top_y, "brick", border_w=0.7)
-                # Cantilevered RC Porch Canopy
                 can_w = 82.0
                 _sk.draw_material_hatch_box(c, wall_x + w_thk, yt - slab_thk * 1.1, can_w, slab_thk * 1.1, "rc", border_w=0.8)
                 c.arc(wall_x + w_thk + can_w - 8.0, yt - slab_thk * 1.1 - 2.5, wall_x + w_thk + can_w - 4.0, yt - slab_thk * 1.1 + 1.5, 0, 180)
                 _sk.draw_opening_mark_bubble(c, wall_x - 18.0, 0.5 * (yb + door_top_y), front_door_mk, f_bld, r=5.4, clip_rect=l_clip)
             else:
-                # Upper Storey Masonry Sill Wall (900mm) + Window + RC Lintel
                 sill_y = yb + min(h_st * 0.32, 900.0) * sc
                 win_top = min(yt - beam_h, yb + 2300.0 * sc)
                 _sk.draw_material_hatch_box(c, wall_x, yb, w_thk, max(8.0, sill_y - yb), "brick", border_w=0.75)
                 _sk.draw_material_hatch_box(c, wall_x + w_thk * 0.3, sill_y, w_thk * 0.4, max(10.0, win_top - sill_y), "glass", border_w=0.65)
-                # Exterior window sill hood
                 _sk.draw_material_hatch_box(c, wall_x + w_thk, win_top, 20.0, 5.0, "rc", border_w=0.65)
                 _sk.draw_opening_mark_bubble(c, wall_x - 18.0, 0.5 * (sill_y + win_top), win_mk, f_bld, r=5.2, clip_rect=l_clip)
-        else:
-            # SHEET 2: Balcony Cantilever, Water-Stop Curb, Glass Railing & Sun-Shading Louver System
+        elif has_balc_or_louver:
+            # SHEET 2A: Balcony Cantilever, Water-Stop Curb, Railing & Louver System (for buildings with balconies/louvers)
             door_top = min(yt - beam_h, yb + 2400.0 * sc)
             _sk.draw_material_hatch_box(c, wall_x + w_thk * 0.28, yb, w_thk * 0.44, max(12.0, door_top - yb), "glass", border_w=0.65)
-            if fl_i >= 0:
-                # Cantilevered RC Balcony Slab at top of storey (for floor above / roof overhang)
-                balc_w = 96.0
-                _sk.draw_material_hatch_box(c, wall_x + w_thk, yt - slab_thk, balc_w, slab_thk * 0.92, "rc", border_w=0.8)
-                # Water-stop RC curb + drip groove + 1100mm Tempered Glass Balcony Railing on upper decks
-                curb_x = wall_x + w_thk + balc_w - 10.0
-                _sk.draw_material_hatch_box(c, curb_x, yt - 0.5, 10.0, max(8.0, 150.0 * sc), "brick", border_w=0.7)
-                rail_h_pt = max(24.0, 1100.0 * sc)
-                if fl_i < len(occ) - 1:
-                    _sk.draw_material_hatch_box(c, curb_x + 2.5, yt + max(8.0, 150.0 * sc), 5.0, rail_h_pt, "glass", border_w=0.7)
-                # Architectural Sun-Shading Louver Array on Upper Facade
-                if fl_i >= 1:
-                    lv_x = wall_x + w_thk + balc_w + 8.0
-                    n_blades = 7
-                    for bi in range(n_blades):
-                        by_lv = yb + (yt - yb) * ((bi + 0.6) / (n_blades + 0.5))
-                        _sk.draw_material_hatch_box(c, lv_x, by_lv, 11.0, 4.2, "wood", bg_hex="#FDE68A", border_w=0.6)
-                    c.setStrokeColor(colors.HexColor("#334155"))
-                    c.setLineWidth(0.9)
-                    c.line(lv_x + 5.5, yb, lv_x + 5.5, yt)
+            balc_w = 96.0
+            _sk.draw_material_hatch_box(c, wall_x + w_thk, yt - slab_thk, balc_w, slab_thk * 0.92, "rc", border_w=0.8)
+            curb_x = wall_x + w_thk + balc_w - 10.0
+            _sk.draw_material_hatch_box(c, curb_x, yt - 0.5, 10.0, max(8.0, 150.0 * sc), "brick", border_w=0.7)
+            rail_h_pt = max(24.0, 1100.0 * sc)
+            if fl_i < len(occ) - 1:
+                _sk.draw_material_hatch_box(c, curb_x + 2.5, yt + max(8.0, 150.0 * sc), 5.0, rail_h_pt, "glass", border_w=0.7)
+            if fl_i >= 1 and prof["has_louvers"]:
+                lv_x = wall_x + w_thk + balc_w + 8.0
+                n_blades = 7
+                for bi in range(n_blades):
+                    by_lv = yb + (yt - yb) * ((bi + 0.6) / (n_blades + 0.5))
+                    _sk.draw_material_hatch_box(c, lv_x, by_lv, 11.0, 4.2, "wood", bg_hex="#FDE68A", border_w=0.6)
+                c.setStrokeColor(colors.HexColor("#334155"))
+                c.setLineWidth(0.9)
+                c.line(lv_x + 5.5, yb, lv_x + 5.5, yt)
+        else:
+            # SHEET 2B: Exterior Window Sill Wall + Hood + Pitched/Eave Roof Overhang (for 1F / non-balcony buildings)
+            sill_y = yb + min(h_st * 0.30, 900.0) * sc
+            win_top = min(yt - beam_h, yb + 2250.0 * sc)
+            _sk.draw_material_hatch_box(c, wall_x, yb, w_thk, max(10.0, sill_y - yb), "brick", border_w=0.75)
+            _sk.draw_material_hatch_box(c, wall_x + w_thk * 0.28, sill_y, w_thk * 0.44, max(12.0, win_top - sill_y), "glass", border_w=0.65)
+            if win_top < yt - beam_h - 2.0:
+                _sk.draw_material_hatch_box(c, wall_x, win_top, w_thk, (yt - beam_h) - win_top, "brick", border_w=0.7)
+            _sk.draw_material_hatch_box(c, wall_x + w_thk, win_top, 26.0, 6.0, "rc", border_w=0.65)
+            _sk.draw_material_hatch_box(c, wall_x + w_thk - 2.0, sill_y - 4.0, 14.0, 4.5, "stone_tile", border_w=0.6)
+            _sk.draw_opening_mark_bubble(c, wall_x - 18.0, 0.5 * (sill_y + win_top), win_mk, f_bld, r=5.2, clip_rect=l_clip)
+            if fl_i == len(occ) - 1:
+                # Sloped eave overhang + gutter at top of wall
+                eave_w = 88.0
+                p_ev = c.beginPath()
+                p_ev.moveTo(wall_x, yt + 14.0)
+                p_ev.lineTo(wall_x + w_thk + eave_w, yt - 14.0)
+                p_ev.lineTo(wall_x + w_thk + eave_w, yt - 20.0)
+                p_ev.lineTo(wall_x, yt + 6.0)
+                p_ev.close()
+                c.setFillColor(colors.HexColor("#CBD5E1"))
+                c.setStrokeColor(colors.HexColor("#0F172A"))
+                c.drawPath(p_ev, fill=1, stroke=1)
 
         # True Storey Height Dimension + Level Flag from `spec['storeys']`
         _sk.draw_linear_dim_tcvn(c, lx + 48.0, yb, lx + 48.0, yt, -16.0, f"{int(round(h_st))}", f_reg, font_size=4.9, clip_rect=l_clip)
         _sk.draw_level_flag_tcvn(c, lx + 56.0, yb, _fmt_elev_m(z_bot), f_bld, side="right", font_size=4.9, clip_rect=l_clip)
 
-    # Roof Parapet Wall & Top Level Flag
+    # Roof Parapet / Gable Ring Wall & Top Level Flag
     y_roof = y0_z + top_mm * sc
-    p_h_pt = max(18.0, parapet_mm * sc)
+    p_h_pt = max(14.0, parapet_mm * sc)
     _sk.draw_material_hatch_box(c, wall_x, y_roof, w_thk, p_h_pt, "brick", border_w=0.75)
     _sk.draw_material_hatch_box(c, wall_x - 3.0, y_roof + p_h_pt, w_thk + 6.0, 5.0, "stone_tile", border_w=0.7)
     _sk.draw_level_flag_tcvn(c, lx + 56.0, y_roof, _fmt_elev_m(top_mm), f_bld, side="right", font_size=4.9, clip_rect=l_clip)
@@ -1802,7 +1844,11 @@ def _render_dynamic_wall_section_sheet(
     hdr_view = (
         "MẶT CẮT TƯỜNG MẶT TIỀN 1-1 QUA SẢNH & CỬA CHÍNH"
         if ws_idx == 0
-        else "MẶT CẮT TƯỜNG MẶT TIỀN 2-2 QUA BAN CÔNG & HỆ LAM"
+        else (
+            "MẶT CẮT TƯỜNG MẶT TIỀN 2-2 QUA BAN CÔNG & HỆ LAM"
+            if has_balc_or_louver
+            else "MẶT CẮT TƯỜNG NGOÀI 2-2 QUA BẬU CỬA SỔ & DIỀM MÁI"
+        )
     )
     _sk.draw_view_header(c, lx + lw * 0.5, ly + 18.5, hdr_view, "1 : 25", f_bld, f_reg=f_reg, clip_rect=l_clip)
     c.restoreState()
@@ -1820,20 +1866,19 @@ def _render_dynamic_wall_section_sheet(
         # Enlarged 1:5 RC Canopy Drip Groove & Window Head Flashing Detail
         _sk.draw_material_hatch_box(c, nx0, ny0 + 70.0, 56.0, 110.0, "brick", border_w=0.8)
         _sk.draw_material_hatch_box(c, nx0, ny0 + 34.0, 270.0, 36.0, "rc", border_w=0.85)
-        # Semi-circular 15x10mm drip groove notch under canopy nose
         c.setFillColor(colors.white)
         c.circle(nx0 + 242.0, ny0 + 34.0, 7.0, fill=1, stroke=1)
         _sk.draw_material_hatch_box(c, nx0 + 18.0, ny0 - 44.0, 20.0, 78.0, "glass", border_w=0.7)
-        _sk.draw_linear_dim_tcvn(c, nx0 + 270.0, ny0 + 34.0, nx0 + 270.0, ny0 + 70.0, 18.0, "120", f_reg, font_size=5.0, clip_rect=r_clip)
+        _sk.draw_linear_dim_tcvn(c, nx0 + 270.0, ny0 + 34.0, nx0 + 270.0, ny0 + 70.0, 18.0, str(sl_thk_mm), f_reg, font_size=5.0, clip_rect=r_clip)
         _sk.draw_text(c, rx + 14.0, ly + lh - 22.0, "CHI TIẾT Ô VĂNG SẢNH & CHỈ NHỎ GIỌT (1:5)", f_bld, 6.8, color_hex=_sk.Palette.ACCENT_BLUE, region="work", clip_rect=r_clip)
         _sk.draw_text(c, nx0 + 135.0, ny0 + 10.0, "Rãnh chỉ móc nước 15×10mm cách mép 30mm", f_bld, 5.4, color_hex=_sk.Palette.ACCENT_RED, region="work", clip_rect=r_clip)
         tbl_rows = [
-            {"cells": ["Số tầng khai triển", f"{len(occ)} tầng chính + Tường chắn mái (+{top_mm/1000:.2f}m)"]},
-            {"cells": ["Tường bao mặt tiền", "Gạch đặc xây vữa M75 dày 200mm, trát ngoài vữa M75 chống thấm"]},
-            {"cells": ["Ô văng sảnh chính", "Bản BTCT M250 dày 120mm, soi rãnh móc nước 15×10mm suốt chiều dài"]},
+            {"cells": ["Số tầng khai triển", f"{len(occ)} tầng chính + Đỉnh mái (+{top_mm/1000:.2f}m)"]},
+            {"cells": ["Tường bao mặt tiền", f"Gạch xây vữa M75 dày {ext_w_mm}mm, trát ngoài vữa M75 chống thấm"]},
+            {"cells": ["Ô văng sảnh chính", f"Bản BTCT {prof['concrete_display']} dày {sl_thk_mm}mm, soi rãnh móc nước 15×10mm"]},
             {"cells": ["Sơn hoàn thiện", "01 lớp lót kháng kiềm + 02 lớp sơn ngoại thất chống bám bẩn UV"]},
         ]
-    else:
+    elif has_balc_or_louver:
         # Enlarged 1:5 Louver Blade Bracket & Balcony Water-Stop Curb Detail
         _sk.draw_material_hatch_box(c, nx0, ny0, 240.0, 34.0, "rc", border_w=0.85)
         _sk.draw_material_hatch_box(c, nx0 + 196.0, ny0 + 34.0, 44.0, 42.0, "brick", border_w=0.8)
@@ -1845,12 +1890,28 @@ def _render_dynamic_wall_section_sheet(
         _sk.draw_linear_dim_tcvn(c, nx0 + 196.0, ny0 + 34.0, nx0 + 196.0, ny0 + 76.0, -18.0, "120 (Gờ chắn)", f_reg, font_size=4.9, clip_rect=r_clip)
         _sk.draw_text(c, rx + 14.0, ly + lh - 22.0, "CHI TIẾT GỜ CHẮN NƯỚC BAN CÔNG & PÁT LAM (1:5)", f_bld, 6.8, color_hex=_sk.Palette.ACCENT_RED, region="work", clip_rect=r_clip)
         louvers = spec.get("parametric_louvers") or []
-        lv_desc = f"{len(louvers)} cụm lam thiết kế" if louvers else "Hệ lam hộp nhôm vân gỗ 50×100×1.4mm @150mm"
+        lv_desc = f"{len(louvers)} cụm lam thiết kế" if louvers else "Hệ gờ chắn nắng mặt đứng theo kiến trúc"
         tbl_rows = [
-            {"cells": ["Hệ lam chắn nắng", lv_desc]},
-            {"cells": ["Liên kết pát lam", "Bản mã thép mạ kẽm 80×80×6mm bắt bulông nở Inox M8 vào đầu sàn"]},
+            {"cells": ["Hệ chắn nắng", lv_desc]},
+            {"cells": ["Kết cấu sàn BC", f"Bản BTCT {prof['concrete_display']} dày {sl_thk_mm}mm + rãnh móc nước"]},
             {"cells": ["Gờ chắn nước BC", "Gờ xây/BTCT cao 120mm, quét vén chống thấm Sika cao >= 250mm"]},
             {"cells": ["Hạ cốt ban công", "Âm -30mm so với nền phòng trong + Ống thoát sàn D60 & lỗ tràn"]},
+        ]
+    else:
+        # Enlarged 1:5 Sloped Exterior Window Sill Drip & Roof Eave Gutter Node
+        _sk.draw_material_hatch_box(c, nx0, ny0 - 28.0, 96.0, 92.0, "brick", border_w=0.8)
+        _sk.draw_material_hatch_box(c, nx0 - 6.0, ny0 + 64.0, 134.0, 18.0, "stone_tile", bg_hex="#CBD5E1", border_w=0.8)
+        c.setFillColor(colors.white)
+        c.circle(nx0 + 114.0, ny0 + 64.0, 5.0, fill=1, stroke=1)
+        _sk.draw_material_hatch_box(c, nx0 + 36.0, ny0 + 82.0, 22.0, 92.0, "glass", border_w=0.75)
+        _sk.draw_linear_dim_tcvn(c, nx0, ny0 - 28.0, nx0 + 96.0, ny0 - 28.0, -16.0, str(ext_w_mm), f_reg, font_size=4.9, clip_rect=r_clip)
+        _sk.draw_text(c, rx + 14.0, ly + lh - 22.0, "CHI TIẾT BẬU CỬA SỔ VÁT DỐC & CHỈ MÓC NƯỚC (1:5)", f_bld, 6.8, color_hex=_sk.Palette.ACCENT_RED, region="work", clip_rect=r_clip)
+        _sk.draw_text(c, nx0 + 105.0, ny0 + 44.0, "Gờ đá vươn 35mm + Rãnh móc nước 10×8mm", f_bld, 5.3, color_hex=_sk.Palette.ACCENT_RED, region="work", clip_rect=r_clip)
+        tbl_rows = [
+            {"cells": ["Loại mái công trình", prof["roof_label"]]},
+            {"cells": ["Tường bao ngoài", f"Gạch xây vữa XM M75 dày {ext_w_mm}mm + Trát ngoài chống thấm"]},
+            {"cells": ["Bậu cửa sổ ngoài", "Vát dốc ra ngoài i = 3..5% + Gờ vươn 35mm có chỉ móc nước"]},
+            {"cells": ["Diềm mái & Xối nước", "Sê-nô / Máng thu nước mưa D90 đảm bảo thoát nước nhanh"]},
         ]
     c.restoreState()
 
@@ -1859,6 +1920,150 @@ def _render_dynamic_wall_section_sheet(
         font_reg=f_reg, font_bld=f_bld, font_size=5.6, row_pad_y=2.1, max_lines_per_cell=2,
     )
     tbl.draw_rows_fit(c, rx, ly + 236.0, ly + 6.0, tbl_rows)
+
+
+def _render_interior_persp_sheet(c, spec: dict[str, Any], f_reg: str, f_bld: str, rev_dir: str | None) -> None:
+    """Render unified 2×2 Interior Design 3D Perspectives sheet synced 1:1 with `interior_studio` & Stage 06."""
+    ist = spec.get("interior_studio") if isinstance(spec.get("interior_studio"), dict) else {}
+    pal = ist.get("palette") or {}
+    icams = [cm for cm in (spec.get("interior_cameras") or []) if isinstance(cm, dict)][:4]
+    occ = _occupied_storeys(spec)
+
+    left_w = _sk.WORK_W * 0.645
+    right_x = _sk.WORK_X0 + left_w + 12.0
+    right_w = _sk.WORK_X1 - right_x
+
+    # 2x2 perspective cards on left with crisp padding (keeps ink density well below 48%)
+    gap_x, gap_y = 12.0, 14.0
+    cw = (left_w - gap_x) * 0.5
+    ch = (_sk.WORK_H - 18.0 - gap_y) * 0.5
+    slots = [
+        (_sk.WORK_X0, _sk.WORK_Y0 + 12.0 + ch + gap_y),
+        (_sk.WORK_X0 + cw + gap_x, _sk.WORK_Y0 + 12.0 + ch + gap_y),
+        (_sk.WORK_X0, _sk.WORK_Y0 + 12.0),
+        (_sk.WORK_X0 + cw + gap_x, _sk.WORK_Y0 + 12.0),
+    ]
+    for i, (sx, sy) in enumerate(slots):
+        cap_h = 18.0
+        bx, by, bw, bh = sx, sy + cap_h, cw, ch - cap_h
+        c.saveState()
+        c.setFillColor(colors.white)
+        c.setStrokeColor(colors.HexColor("#CBD5E1"))
+        c.setLineWidth(0.65)
+        c.roundRect(sx, sy, cw, ch, 2.5, fill=1, stroke=1)
+        c.restoreState()
+
+        if i < len(icams):
+            cm = icams[i]
+            vkey = f"interior_cam_{i}"
+            info = _rb.get_or_render_view(spec, vkey, rev_dir=rev_dir)
+            if info["mode"] == "png" and info["png_path"]:
+                _rb.draw_view_in_box(c, spec, vkey, bx + 2.0, by + 2.0, bw - 4.0, bh - 4.0, f_reg, f_bld, rev_dir=rev_dir)
+            else:
+                sid_fb = str(cm.get("storey_id") or (occ[0]["id"] if occ else "F1"))
+                _rb.draw_view_in_box(c, spec, f"iso_3d_{sid_fb}", bx + 2.0, by + 2.0, bw - 4.0, bh - 4.0, f_reg, f_bld, rev_dir=rev_dir)
+            lbl = f"{i + 1}. {cm.get('room_name') or 'Không gian nội thất'} ({cm.get('storey_id') or 'F1'})"
+            src_tag = "Cycles 3D" if info["mode"] == "png" else "Trục đo 3D"
+        else:
+            sid_fb = str(occ[min(i, len(occ) - 1)].get("id") or "F1") if occ else "F1"
+            _rb.draw_view_in_box(c, spec, f"iso_3d_{sid_fb}", bx + 2.0, by + 2.0, bw - 4.0, bh - 4.0, f_reg, f_bld, rev_dir=rev_dir)
+            lbl = f"{i + 1}. Phối cảnh cắt lớp 3D tầng {sid_fb}"
+            src_tag = "Trục đo 3D"
+
+        _sk.draw_text(
+            c, sx + 6.0, sy + 5.8, lbl, f_bld, 5.7,
+            color_hex="#0F172A", region="work",
+            clip_rect=(sx + 2.0, sy, sx + cw - 52.0, sy + cap_h),
+            max_w=cw - 58.0, auto_shrink=True,
+        )
+        _sk.draw_text(
+            c, sx + cw - 48.0, sy + 5.8, src_tag, f_reg, 5.0,
+            color_hex="#1E40AF", region="work",
+            clip_rect=(sx + cw - 52.0, sy, sx + cw - 2.0, sy + cap_h),
+            max_w=46.0, auto_shrink=True,
+        )
+
+    # Right side: Interior Studio DNA palette swatches + Interior Elements schedule
+    y_cur = _sk.WORK_Y1 - 10.0
+    style_title = str(ist.get("style_name_vi") or "Phong cách nội thất đồng bộ")
+    _sk.draw_text(
+        c, right_x, y_cur,
+        "1. PHONG CÁCH & BẢNG MÀU NỘI THẤT",
+        f_bld, 6.4, color_hex=_sk.Palette.ACCENT_BLUE, region="work",
+        clip_rect=(right_x, _sk.WORK_Y0 + 8.0, _sk.WORK_X1, _sk.WORK_Y1), max_w=right_w, auto_shrink=True,
+    )
+    y_cur -= 13.0
+    _sk.draw_text(
+        c, right_x, y_cur,
+        f"Style DNA: {style_title} · Bo góc R={ist.get('corner_bevel_mm', 25)}mm",
+        f_reg, 5.5, color_hex="#334155", region="work",
+        clip_rect=(right_x, _sk.WORK_Y0 + 8.0, _sk.WORK_X1, _sk.WORK_Y1), max_w=right_w, auto_shrink=True,
+    )
+    y_cur -= 10.0
+
+    swatch_defs = [
+        ("wood_primary_hex", "Gỗ chính", "#C89664"),
+        ("wood_secondary_hex", "Gỗ nhấn", "#8F6139"),
+        ("wall_panel_hex", "Vách / Sơn", "#EFE7DA"),
+        ("stone_accent_hex", "Đá vân mây", "#EAE3D6"),
+        ("upholstery_hex", "Vải / Nệm", "#DDD4C6"),
+        ("accent_fabric_hex", "Nhấn màu", "#647A5C"),
+        ("metal_trim_hex", "Kim loại", "#BFA37A"),
+    ]
+    sw_w = (right_w - 6.0) * 0.5
+    sw_h = 18.0
+    for si, (pkey, plbl, pdef) in enumerate(swatch_defs):
+        hx = str(pal.get(pkey) or pdef)
+        col_i = si % 2
+        row_i = si // 2
+        sx0 = right_x + col_i * (sw_w + 6.0)
+        sy0 = y_cur - (row_i + 1) * (sw_h + 4.0)
+        c.saveState()
+        c.setFillColor(colors.HexColor("#F8FAFC"))
+        c.setStrokeColor(colors.HexColor("#CBD5E1"))
+        c.setLineWidth(0.45)
+        c.roundRect(sx0, sy0, sw_w, sw_h, 2.0, fill=1, stroke=1)
+        c.setFillColor(colors.HexColor(hx))
+        c.setStrokeColor(colors.HexColor("#475569"))
+        c.rect(sx0 + 3.0, sy0 + 3.0, 20.0, sw_h - 6.0, fill=1, stroke=1)
+        c.restoreState()
+        _sk.draw_text(
+            c, sx0 + 27.0, sy0 + 6.5, f"{plbl} ({hx})", f_reg, 5.0,
+            color_hex="#0F172A", region="work",
+            clip_rect=(sx0 + 25.0, sy0, sx0 + sw_w - 2.0, sy0 + sw_h), max_w=sw_w - 28.0, auto_shrink=True,
+        )
+
+    n_rows_sw = (len(swatch_defs) + 1) // 2
+    y_cur = y_cur - n_rows_sw * (sw_h + 4.0) - 12.0
+
+    _sk.draw_text(
+        c, right_x, y_cur,
+        "2. DANH MỤC HẠNG MỤC HOÀN THIỆN NỘI THẤT",
+        f_bld, 6.2, color_hex=_sk.Palette.ACCENT_BLUE, region="work",
+        clip_rect=(right_x, _sk.WORK_Y0 + 8.0, _sk.WORK_X1, _sk.WORK_Y1), max_w=right_w, auto_shrink=True,
+    )
+    ie_rows = []
+    for ie in (spec.get("interior_elements") or [])[:22]:
+        if not isinstance(ie, dict):
+            continue
+        ie_rows.append({
+            "cells": [
+                str(ie.get("storey_id") or "F1"),
+                str(ie.get("name") or ie.get("kind") or ""),
+                f"{float(ie.get('qty') or 0):.1f} {ie.get('unit') or ''}",
+            ]
+        })
+    if not ie_rows:
+        ie_rows.append({"cells": ["-", "Chưa kích hoạt Interior Studio chi tiết", "-"]})
+    ie_tbl = _sk.VectorTable(
+        [
+            _sk.TableColumn("Tầng", 32.0, "center"),
+            _sk.TableColumn("Hạng mục millwork / hoàn thiện", right_w - 86.0, "left"),
+            _sk.TableColumn("KL", 54.0, "right"),
+        ],
+        font_reg=f_reg, font_bld=f_bld, font_size=5.0, row_pad_y=1.8, max_lines_per_cell=1, min_row_h=11.5,
+    )
+    ie_tbl.draw_rows_fit(c, right_x, y_cur - 10.0, _sk.WORK_Y0 + 14.0, ie_rows)
 
 
 # ---------------------------------------------------------------------------
@@ -1908,11 +2113,17 @@ def render_single_arch_sheet_item(
             _rb.draw_view_in_box(c, spec, vnm, _sk.WORK_X0, _sk.WORK_Y0 + 38.0, _sk.WORK_W, _sk.WORK_H - 42.0, f_reg, f_bld, rev_dir=rev_dir)
             _sk.draw_view_header(c, _sk.WORK_X0 + _sk.WORK_W * 0.5, _sk.WORK_Y0 + 24.0, str(item["title"]), "Trục đo 3D", f_bld, f_reg=f_reg)
         elif kind == "PLAN_COLOR":
-            occ = _occupied_storeys(spec)[:3]
+            occ = _occupied_storeys(spec)
+            n_occ_c = max(1, len(occ))
             all_spaces = [sp for sp in (spec.get("spaces") or []) if isinstance(sp, dict)]
             legend_w = 228.0
             plans_w = _sk.WORK_W - legend_w - 10.0
-            cw = (plans_w - max(0, len(occ) - 1) * 10.0) / max(1, len(occ))
+            n_rows_c = 1 if n_occ_c <= 3 else (2 if n_occ_c <= 6 else 3)
+            n_cols_c = max(1, math.ceil(n_occ_c / n_rows_c))
+            gap_cx, gap_cy = 10.0, 12.0
+            cw = (plans_w - max(0, n_cols_c - 1) * gap_cx) / n_cols_c
+            avail_h_tot = _sk.WORK_H - 28.0
+            ch = (avail_h_tot - max(0, n_rows_c - 1) * gap_cy) / n_rows_c
 
             def _color_meta(sp_kind: str) -> tuple[str, str]:
                 k = str(sp_kind or "").lower()
@@ -1920,12 +2131,12 @@ def render_single_arch_sheet_item(
                     return ("Khu vệ sinh (WC)", "#DBEAFE")
                 if "kitchen" in k:
                     return ("Bếp & Phòng ăn", "#DCFCE7")
-                if any(x in k for x in ("living", "dining")):
-                    return ("Phòng khách / SHC", "#FEF3C7")
+                if any(x in k for x in ("living", "dining", "shop", "office")):
+                    return ("Phòng khách / Kinh doanh", "#FEF3C7")
                 if "bed" in k or "study" in k:
                     return ("Phòng ngủ / Làm việc", "#EDE9FE")
-                if any(x in k for x in ("stair", "hall", "corridor", "lobby")):
-                    return ("Giao thông & Cầu thang", "#F1F5F9")
+                if any(x in k for x in ("stair", "hall", "corridor", "lobby", "lift")):
+                    return ("Giao thông & Sảnh", "#F1F5F9")
                 if any(x in k for x in ("balcony", "porch", "terrace", "yard", "court", "garage")):
                     return ("Sân / Ban công / Sảnh", "#FFEDD5")
                 return ("Không gian phụ trợ", "#FEF9C3")
@@ -1936,36 +2147,48 @@ def render_single_arch_sheet_item(
 
             for i, st in enumerate(occ):
                 sid = str(st.get("id") or f"F{i + 1}")
-                vx = _sk.WORK_X0 + i * (cw + 10.0)
+                row_idx = i // n_cols_c
+                col_idx = i % n_cols_c
+                vx = _sk.WORK_X0 + col_idx * (cw + gap_cx)
+                vy_cell = _sk.WORK_Y0 + 24.0 + (n_rows_c - 1 - row_idx) * (ch + gap_cy)
                 st_spaces = [sp for sp in all_spaces if sp.get("storey_id") == sid and sp.get("rect_mm")]
                 st_m2 = sum(
                     float(sp.get("area_m2") or (float(sp["rect_mm"][2]) * float(sp["rect_mm"][3]) / 1e6))
                     for sp in st_spaces
                 )
                 v_info = _rb.get_or_render_view(spec, f"plan_color_{sid}", rev_dir=rev_dir)
+                for sp in st_spaces:
+                    x0, y0, sw, sd = [float(v) for v in sp["rect_mm"]]
+                    lbl_group, col_hex = _color_meta(str(sp.get("kind") or ""))
+                    used_legend.setdefault(lbl_group, col_hex)
+                    rm_name = str(sp.get("name_vi") or sp.get("name") or sp.get("id") or "")
+                    rm_m2 = float(sp.get("area_m2") or (sw * sd / 1e6))
+                    total_color_m2 += rm_m2
+                    area_rows.append({"cells": [sid, rm_name, f"{rm_m2:.1f}"]})
+
                 if v_info["mode"] == "png" and v_info["png_path"]:
-                    _rb.draw_view_in_box(c, spec, f"plan_color_{sid}", vx, _sk.WORK_Y0 + 36.0, cw, _sk.WORK_H - 42.0, f_reg, f_bld, rev_dir=rev_dir)
-                    _sk.draw_view_header(c, vx + cw * 0.5, _sk.WORK_Y0 + 24.0, f"{st.get('name_vi') or sid} ({st_m2:.1f} m²)", "Phối màu 3D", f_bld, f_reg=f_reg)
+                    _rb.draw_view_in_box(c, spec, f"plan_color_{sid}", vx, vy_cell + 12.0, cw, ch - 14.0, f_reg, f_bld, rev_dir=rev_dir)
+                    _sk.draw_view_header(c, vx + cw * 0.5, vy_cell + 2.0, f"{st.get('name_vi') or sid} ({st_m2:.1f} m²)", "Phối màu 3D", f_bld, f_reg=f_reg)
                     continue
 
                 c.setFillColor(colors.white)
                 c.setStrokeColor(colors.HexColor("#94A3B8"))
-                c.rect(vx, _sk.WORK_Y0 + 24.0, cw, _sk.WORK_H - 28.0, fill=1, stroke=1)
-                hdr_h = 18.0
+                c.rect(vx, vy_cell, cw, ch, fill=1, stroke=1)
+                hdr_h = 16.0 if n_rows_c > 1 else 18.0
                 c.setFillColor(colors.HexColor("#1E293B"))
-                c.rect(vx, _sk.WORK_Y1 - 4.0 - hdr_h, cw, hdr_h, fill=1, stroke=0)
+                c.rect(vx, vy_cell + ch - hdr_h, cw, hdr_h, fill=1, stroke=0)
                 elev_m = float(st.get("elevation_mm") or 0.0) / 1000.0
                 st_title = str(st.get("name_vi") or st.get("name") or sid)
                 _sk.draw_centred_text(
-                    c, vx + cw * 0.5, _sk.WORK_Y1 - 15.5,
+                    c, vx + cw * 0.5, vy_cell + ch - hdr_h + 4.5,
                     f"{st_title} ({sid}) · Cốt {elev_m:+.2f}m · {st_m2:.1f} m²",
-                    f_bld, 6.2, color_hex="#FFFFFF", region="work",
-                    clip_rect=(vx, _sk.WORK_Y1 - 4.0 - hdr_h, vx + cw, _sk.WORK_Y1 - 4.0), max_w=cw - 10.0, auto_shrink=True,
+                    f_bld, 5.8 if n_rows_c > 1 else 6.2, color_hex="#FFFFFF", region="work",
+                    clip_rect=(vx, vy_cell + ch - hdr_h, vx + cw, vy_cell + ch), max_w=cw - 10.0, auto_shrink=True,
                 )
 
                 site = spec.get("site") or {}
                 W, D = float(site.get("width_mm") or 5200.0), float(site.get("depth_mm") or 16000.0)
-                pt_fn, _, _, sc = _plan_xform(W, D, vx, _sk.WORK_Y0 + 34.0, cw, _sk.WORK_H - 64.0, pad=16.0)
+                pt_fn, _, _, sc = _plan_xform(W, D, vx, vy_cell + 14.0, cw, ch - hdr_h - 18.0, pad=12.0 if n_rows_c > 1 else 16.0)
                 room_labels: list[tuple[float, float, float, float, str, float, str]] = []
                 for sp in st_spaces:
                     x0, y0, sw, sd = [float(v) for v in sp["rect_mm"]]
@@ -1973,15 +2196,12 @@ def render_single_arch_sheet_item(
                     rx0, rx1 = min(q0[0], q1[0]), max(q0[0], q1[0])
                     ry0, ry1 = min(q0[1], q1[1]), max(q0[1], q1[1])
                     lbl_group, col_hex = _color_meta(str(sp.get("kind") or ""))
-                    used_legend.setdefault(lbl_group, col_hex)
                     c.setFillColor(colors.HexColor(col_hex))
                     c.setStrokeColor(colors.HexColor("#64748B"))
                     c.rect(rx0, ry0, rx1 - rx0, ry1 - ry0, fill=1, stroke=1)
 
                     rm_name = str(sp.get("name_vi") or sp.get("name") or sp.get("id") or "")
                     rm_m2 = float(sp.get("area_m2") or (sw * sd / 1e6))
-                    total_color_m2 += rm_m2
-                    area_rows.append({"cells": [sid, rm_name, f"{rm_m2:.1f}"]})
                     room_labels.append((rx0, ry0, rx1, ry1, rm_name, rm_m2, col_hex))
 
                 _draw_storey_shell(c, spec, sid, pt_fn, sc)
@@ -1990,7 +2210,6 @@ def render_single_arch_sheet_item(
                     if bw_pt >= 24.0 and bh_pt >= 16.0:
                         rclip = (rx0 + 1.5, ry0 + 1.5, rx1 - 1.5, ry1 - 1.5)
                         cx_r, cy_r = 0.5 * (rx0 + rx1), 0.5 * (ry0 + ry1)
-                        # Draw crisp pastel halo pill above stair treads / wall geometry so labels stay readable
                         c.saveState()
                         c.setFillColor(colors.HexColor(col_hex))
                         c.setFillAlpha(0.88)
@@ -2016,7 +2235,7 @@ def render_single_arch_sheet_item(
                                 c, cx_r, cy_r - 2.0, f"{rm_name} ({rm_m2:.1f}m²)", f_bld, 5.0,
                                 color_hex="#0F172A", region="work", clip_rect=rclip, max_w=bw_pt - 4.0, auto_shrink=True,
                             )
-                _sk.draw_view_header(c, vx + cw * 0.5, _sk.WORK_Y0 + 22.0, f"{st_title} ({sid})", "Phối màu", f_bld, f_reg=f_reg)
+                _sk.draw_view_header(c, vx + cw * 0.5, vy_cell + 2.0, f"{st_title} ({sid})", "Phối màu", f_bld, f_reg=f_reg)
 
             # Right panel: Dynamic functional color legend & room area summary table
             leg_x = _sk.WORK_X0 + plans_w + 10.0
@@ -2065,12 +2284,14 @@ def render_single_arch_sheet_item(
                 [_sk.TableColumn("Chỉ tiêu tổng mặt bằng", rw - 110.0, "left"), _sk.TableColumn("Giá trị", 110.0, "right")],
                 font_reg=f_reg, font_bld=f_bld, font_size=6.1, row_pad_y=2.4, max_lines_per_cell=1,
             )
+            prof_s = derive_project_dossier_profile(spec)
+            plinth_m_str = f"±0.000 / -{prof_s['plinth_height_mm']/1000:.3f} m" if prof_s["plinth_height_mm"] > 0 else "±0.000 m"
             st_tbl.draw_rows_fit(c, rx, _sk.WORK_Y1 - 12.0, 300.0, [
                 {"cells": ["Chiều rộng × Chiều sâu đất", f"{W/1000:.2f}m × {D/1000:.2f}m"]},
                 {"cells": ["Diện tích lô đất quy hoạch", f"{(W*D)/1e6:,.2f} m²"]},
-                {"cells": ["Khoảng lùi sân trước / sau", f"{float(site.get('front_setback_mm') or 1200)/1000:.2f}m / {float(site.get('rear_setback_mm') or 1000)/1000:.2f}m"]},
-                {"cells": ["Tổng số tầng xây dựng", f"{len(occ)} tầng + mái"]},
-                {"cells": ["Cốt nền Tầng 1 vs Sân", "±0.000 / -0.450 m"]},
+                {"cells": ["Khoảng lùi sân trước / sau", f"{float(site.get('front_setback_mm') or 0)/1000:.2f}m / {float(site.get('rear_setback_mm') or 0)/1000:.2f}m"]},
+                {"cells": ["Tổng số tầng xây dựng", f"{len(occ)} tầng + {prof_s['roof_label']}"]},
+                {"cells": ["Cốt nền Tầng 1 vs Sân", plinth_m_str]},
             ])
             _sk.draw_compass_rose_tcvn(c, rx + 30.0, _sk.WORK_Y0 + 44.0, 16.0, f_bld)
             _sk.draw_text(c, rx + 56.0, _sk.WORK_Y0 + 42.0, "HOA GIÓ ĐỊNH VỊ KHU ĐẤT", f_bld, 6.0, region="work")
@@ -2102,47 +2323,90 @@ def render_single_arch_sheet_item(
             for idx_f, (sku, info) in enumerate(sorted(agg.items()), start=1):
                 bb = (cat_items.get(sku) or {}).get("bbox_mm") or [600, 600, 750]
                 rows.append({"cells": [str(idx_f), sku, str(info["name"]), f"{bb[0]}×{bb[1]}×{bb[2]}", str(info["qty"]), ", ".join(sorted(info["storeys"]))]})
-            tbl.draw_rows_fit(c, _sk.WORK_X0, _sk.WORK_Y1 - 12.0, _sk.WORK_Y0 + 14.0, rows[:30])
+            # Append Interior Studio millwork & architectural finish elements so schedule matches 3D design & BOQ 1:1
+            ie_agg: dict[str, dict[str, Any]] = {}
+            for ie in spec.get("interior_elements") or []:
+                if not isinstance(ie, dict):
+                    continue
+                wk = str(ie.get("work_code") or ie.get("kind") or "INT")
+                ent = ie_agg.setdefault(wk, {"name": str(ie.get("name") or wk), "qty": 0.0, "unit": str(ie.get("unit") or ""), "storeys": set()})
+                ent["qty"] += float(ie.get("qty") or 0.0)
+                if ie.get("storey_id"):
+                    ent["storeys"].add(str(ie["storey_id"]))
+            for idx_ie, (wk, info) in enumerate(sorted(ie_agg.items()), start=len(rows) + 1):
+                rows.append({
+                    "cells": [
+                        str(idx_ie),
+                        wk,
+                        info["name"],
+                        f"{info['qty']:.1f} {info['unit']}",
+                        "1",
+                        ", ".join(sorted(info["storeys"])),
+                    ],
+                    "bg": "#F8FAFC",
+                })
+            tbl.draw_rows_fit(c, _sk.WORK_X0, _sk.WORK_Y1 - 12.0, _sk.WORK_Y0 + 14.0, rows[:38])
+        elif kind == "INTERIOR_PERSP":
+            _render_interior_persp_sheet(c, spec, f_reg, f_bld, rev_dir)
         elif kind == "ROOF":
+            prof_r = derive_project_dossier_profile(spec)
             site = spec.get("site") or {}
             W, D = float(site.get("width_mm") or 5200.0), float(site.get("depth_mm") or 16000.0)
             pt_fn, ox, oy, sc = _plan_xform(W, D, _sk.WORK_X0, _sk.WORK_Y0 + 8.0, 620.0, _sk.WORK_H - 16.0, pad=64.0)
             _draw_grid_and_3tier(c, spec, pt_fn, ox, oy, sc, f_reg, f_bld)
             q0, q1 = pt_fn(0, 0), pt_fn(W, D)
+            rf = (spec.get("vn_smart_roof") or {}).get("metrics") or {}
+            slope_r = float(rf.get("slope_pct") or (25.0 if prof_r["is_steel_roof"] else 2.0))
             c.saveState()
             c.setFillColor(colors.HexColor("#F1F5F9"))
             c.setStrokeColor(colors.HexColor("#0F172A"))
             c.setLineWidth(1.2)
             c.rect(q0[0], q0[1], q1[0] - q0[0], q1[1] - q0[1], fill=1, stroke=1)
+            if prof_r["is_steel_roof"]:
+                # Draw ridge & hip geometry lines for pitched / steel roof
+                mid_x = 0.5 * (q0[0] + q1[0])
+                hip_d = min((q1[1] - q0[1]) * 0.22, (q1[0] - q0[0]) * 0.45)
+                c.setStrokeColor(colors.HexColor("#475569"))
+                c.setLineWidth(0.95)
+                c.line(mid_x, q0[1] + hip_d, mid_x, q1[1] - hip_d)
+                c.line(q0[0], q0[1], mid_x, q0[1] + hip_d)
+                c.line(q1[0], q0[1], mid_x, q0[1] + hip_d)
+                c.line(q0[0], q1[1], mid_x, q1[1] - hip_d)
+                c.line(q1[0], q1[1], mid_x, q1[1] - hip_d)
             c.setStrokeColor(colors.HexColor("#0284C7"))
             c.setLineWidth(1.3)
             c.line(q0[0] + 10.0, q0[1] + 10.0, q1[0] - 10.0, q0[1] + 10.0)
             c.line(q0[0] + 10.0, q1[1] - 10.0, q1[0] - 10.0, q1[1] - 10.0)
-            # Roof drains ⊗ & slope arrows
             for dx_r, dy_r in ((q0[0] + 14.0, q0[1] + 10.0), (q1[0] - 14.0, q1[1] - 10.0)):
                 c.circle(dx_r, dy_r, 4.0, fill=1, stroke=1)
             c.restoreState()
-            _sk.draw_centred_text(c, 0.5 * (q0[0] + q1[0]), 0.5 * (q0[1] + q1[1]), "MÁI CHÍNH (ĐỘ DỐC i = 2.0% VỀ SÊ-NÔ & PHỄU THU)", f_bld, 6.4, color_hex="#1E3A8A", region="work")
-            c.setFillColor(colors.HexColor("#DBEAFE"))
-            c.rect(q0[0] + 18.0, q1[1] - 68.0, 52.0, 32.0, fill=1, stroke=1)
-            _sk.draw_centred_text(c, q0[0] + 44.0, q1[1] - 54.0, "BỒN INOX", f_bld, 5.2, region="work")
-            if q1[0] - q0[0] >= 130.0:
+            roof_center_lbl = f"{prof_r['roof_label'].upper()} (DỐC i = {slope_r:.1f}% VỀ MÁNG XỐI / PHỄU THU)"
+            _sk.draw_centred_text(c, 0.5 * (q0[0] + q1[0]), 0.5 * (q0[1] + q1[1]), roof_center_lbl, f_bld, 6.1, color_hex="#1E3A8A", region="work", max_w=max(80.0, (q1[0] - q0[0]) - 16.0), auto_shrink=True)
+            if prof_r["has_roof_tank"]:
+                c.setFillColor(colors.HexColor("#DBEAFE"))
+                c.rect(q0[0] + 18.0, q1[1] - 68.0, 52.0, 32.0, fill=1, stroke=1)
+                _sk.draw_centred_text(c, q0[0] + 44.0, q1[1] - 54.0, f"BỒN {prof_r['roof_tank_capacity_l']}L", f_bld, 4.9, region="work")
+            if prof_r["has_solar_heater"] and (q1[0] - q0[0] >= 130.0):
                 c.setFillColor(colors.HexColor("#FEF3C7"))
                 c.rect(q1[0] - 74.0, q1[1] - 68.0, 56.0, 32.0, fill=1, stroke=1)
                 _sk.draw_centred_text(c, q1[0] - 46.0, q1[1] - 54.0, "MÁY NLMT", f_bld, 5.2, region="work")
 
-            rf = (spec.get("vn_smart_roof") or {}).get("metrics") or {}
             rx = _sk.WORK_X0 + 636.0
             rw = _sk.WORK_X1 - rx
             tbl = _sk.VectorTable(
                 [_sk.TableColumn("Hạng mục Mái", 110.0, "left"), _sk.TableColumn("Thông số kỹ thuật", rw - 110.0, "left")],
                 font_reg=f_reg, font_bld=f_bld, font_size=5.7, row_pad_y=2.1, max_lines_per_cell=2,
             )
+            roof_struct_txt = (
+                f"{prof_r['roof_label']} trên hệ kèo – xà gồ thép hộp"
+                if prof_r["is_steel_roof"]
+                else f"Sàn mái BTCT {prof_r['concrete_display']} dày {prof_r['typical_slab_thk_mm']}mm chống thấm"
+            )
             tbl.draw_rows_fit(c, rx, _sk.WORK_Y1 - 12.0, _sk.WORK_Y0 + 140.0, [
-                {"cells": ["Kết cấu mái", str(rf.get("roof_type") or (spec.get("brief") or {}).get("roof_type") or "Sàn mái BTCT M250 chống thấm")]},
-                {"cells": ["Độ dốc thoát nước", f"i = {rf.get('slope_pct', 2.0)}% hướng về sê-nô & phễu thu"]},
+                {"cells": ["Kết cấu mái", roof_struct_txt]},
+                {"cells": ["Độ dốc thoát nước", f"i = {slope_r:.1f}% hướng về máng xối / sê-nô & phễu thu"]},
                 {"cells": ["Phễu thu nước mưa", "Cầu chắn rác Inox 304 D90 + Ống đứng uPVC D90"]},
-                {"cells": ["Chống thấm sê-nô", "02 lớp SikaTop Seal-107 + Bo vát góc chân tường 45×45mm"]},
+                {"cells": ["Chống thấm & Diềm", "Máng xối Inox / 02 lớp SikaTop Seal-107 tại sê-nô & cổ ống"]},
             ])
             _sk.draw_compass_rose_tcvn(c, rx + 26.0, _sk.WORK_Y0 + 40.0, 14.0, f_bld)
             _sk.draw_text(c, rx + 50.0, _sk.WORK_Y0 + 38.0, "HOA GIÓ ĐỊNH VỊ MÁI", f_bld, 5.8, region="work")
@@ -2193,16 +2457,26 @@ def render_single_arch_sheet_item(
             c.setStrokeColor(colors.HexColor("#334155"))
             c.rect(rx, _sk.WORK_Y0 + 26.0, 176.0, _sk.WORK_H - 36.0, fill=1, stroke=1)
             _sk.draw_text(c, rx + 8.0, _sk.WORK_Y1 - 24.0, "CẤU TẠO SÀN CÁC TẦNG", f_bld, 6.8, color_hex=_sk.Palette.ACCENT_RED, region="work", clip_rect=r_clip)
+            prof_sec = derive_project_dossier_profile(spec)
             layers = [
-                "ST1 (Sàn phòng khô):",
-                " - Gạch 800×800 / Vữa M75 30mm",
-                " - Bản sàn BTCT M250 dày 120mm",
-                "ST4 (Sàn âm WC -20..-50mm):",
-                " - Gạch nhám + SikaTop 2 lớp",
-                "NỀN TẦNG 1 (±0.000):",
-                " - Gạch + Lót BT B10 dày 100mm",
-                " - Cát vàng / Đá dăm đầm chặt",
+                "ST1 (Sàn phòng chính):",
+                " - Gạch hoàn thiện / Vữa M75 30mm",
+                (
+                    f" - Bản sàn BTCT {prof_sec['concrete_code']} dày {prof_sec['typical_slab_thk_mm']}mm"
+                    if prof_sec["has_any_suspended_rc_slab"]
+                    else f" - Trần & Hệ mái {prof_sec['roof_label']}"
+                ),
             ]
+            if prof_sec["has_wc"]:
+                layers.extend([
+                    "ST4 (Khu ướt WC hạ cốt -20..-50mm):",
+                    " - Gạch nhám chống trơn + SikaTop 2 lớp",
+                ])
+            layers.extend([
+                "NỀN TẦNG 1 (±0.000):",
+                f" - Gạch + Lót BT B10 dày {prof_sec['ground_slab_thk_mm']}mm",
+                " - Cát vàng / Đá dăm đầm chặt K95",
+            ])
             for li, lt in enumerate(layers):
                 _sk.draw_text(c, rx + 8.0, _sk.WORK_Y1 - 48.0 - li * 20.0, lt, f_bld if lt.endswith(":") else f_reg, 5.8, region="work", clip_rect=r_clip, max_w=160.0, auto_shrink=True)
 

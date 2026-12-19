@@ -547,7 +547,7 @@ def run_full_pipeline_qa(
     max_rounds: int = 2,
 ) -> dict[str, Any]:
     """Execute the full Stages 02-10 workflow with universal closed-loop QA gates and telemetry."""
-    from . import aa_steps, interior_pins
+    from . import aa_steps
 
     t_all = time.perf_counter()
     pdir = os.path.abspath(project_dir)
@@ -571,7 +571,7 @@ def run_full_pipeline_qa(
     timings["stage_05_s"] = round(time.perf_counter() - t, 3)
 
     t = time.perf_counter()
-    s06 = interior_pins.update_scene_manifest_pins(pdir, rev)
+    s06 = aa_steps._step_06_interior_studio(pdir, rev, {}, noop)
     timings["stage_06_s"] = round(time.perf_counter() - t, 3)
 
     t = time.perf_counter()
@@ -611,7 +611,11 @@ def run_full_pipeline_qa(
         "timings": timings,
         "stage_04": s04.get("qa_loop"),
         "stage_05": s05,
-        "stage_06": {"pin_count": s06.get("pin_count", 0)},
+        "stage_06": {
+            "pin_count": s06.get("pin_count", 0),
+            "interior_studio": s06.get("interior_studio"),
+            "a7_ok": s06.get("a7_ok", True),
+        },
         "stage_07": s07.get("qa_loop"),
         "stage_08": s08.get("qa_loop"),
         "stage_09": s09,

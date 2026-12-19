@@ -1367,6 +1367,32 @@ def build_scene_from_spec(spec: dict):
                 x, y, sw, sd = px_mm / 1000.0, py_mm / 1000.0, pw_mm / 1000.0, pd_mm / 1000.0
                 add_box(f"{sl['id']}_part_{p_idx}", (x, y, z_top - t_m), (x + sw, y + sd, z_top), fmat, col_main)
 
+    # 1B. Thin room-zone floor finish pads (+3mm) matching `spec["spaces"]` so interior floor zones align 1:1 with 2D plans
+    mat_floor_oak = make_mat("RoomFloorWarmOak", "#D8C3A5", roughness=0.42, coat=0.14)
+    mat_floor_kit = make_mat("RoomFloorKitchenStone", "#E2DDD5", roughness=0.32, coat=0.22)
+    mat_floor_ter = make_mat("RoomFloorTerraceSlate", "#B8C0C8", roughness=0.68)
+    for sp_f in spec.get("spaces") or []:
+        st_f = storeys.get(sp_f.get("storey_id"))
+        rm_f = sp_f.get("rect_mm")
+        if not st_f or st_f.get("is_roof") or not isinstance(rm_f, (list, tuple)) or len(rm_f) < 4:
+            continue
+        sk = str(sp_f.get("kind") or "").lower()
+        sx0, sy0, ssw, ssd = [float(v) / 1000.0 for v in rm_f[:4]]
+        if ssw < 0.4 or ssd < 0.4:
+            continue
+        zf_top = float(st_f.get("elevation_mm") or 0.0) / 1000.0
+        if any(tok in sk for tok in ("wc", "bath", "toilet")):
+            pad_mat, pad_tag = mats["wc_tile"], "wc_floor"
+        elif any(tok in sk for tok in ("bed", "study", "worship")):
+            pad_mat, pad_tag = mat_floor_oak, "bed_floor"
+        elif "kitchen" in sk:
+            pad_mat, pad_tag = mat_floor_kit, "kit_floor"
+        elif any(tok in sk for tok in ("balcony", "terrace", "porch", "yard", "court", "garage")):
+            pad_mat, pad_tag = mat_floor_ter, "ter_floor"
+        else:
+            continue
+        add_box(f"{sp_f['id']}_{pad_tag}", (sx0 + 0.02, sy0 + 0.02, zf_top + 0.001), (sx0 + ssw - 0.02, sy0 + ssd - 0.02, zf_top + 0.006), pad_mat, col_main)
+
     # 2. Walls & Openings (with East boundary wall isolated for Dollhouse Cutaway!)
     front_sb_m = spec["site"].get("front_setback_mm", 0) / 1000.0
     occ_storeys = [s for s in (spec.get("storeys") or []) if not s.get("is_roof")]
@@ -1452,7 +1478,44 @@ def build_scene_from_spec(spec: dict):
                         arch_boxes.append(((axm - 0.07, gy0 - 0.05, azm - 0.03), (axm + 0.07, gy1 + 0.05, azm + 0.03)))
                     _add_boxes_batched(f"{op['id']}_Arch", arch_boxes, mats["plinth_white"], target_col)
                 g_mat = _glass_for_storey(srules, w["storey_id"], glass_mats, mats["clear_glass"] if w["storey_id"] == "F1" else mats["dark_window_glass"])
-                add_box(f"{op['id']}_glass", (gx0, gy0 - 0.006, oz0 + 0.04), (gx1, gy1 + 0.006, oz1 - 0.05), g_mat, target_col)
+                op_sku_u = str(op.get("sku") or "").upper()
+                is_int_solid_door = (
+                    str(op.get("kind") or "").lower() == "door"
+                    and not bool(w.get("is_exterior"))
+                    and not any(tok in op_sku_u for tok in ("GLASS", "SHOP", "SLIDE", "ALUM", "BALC", "LOGGIA"))
+                )
+                if is_int_solid_door:
+                    # Solid oak interior door leaf pivoted 38° matching exact 2D `hinge_side` & `swing_dir`
+                    hs_d = str(op.get("hinge_side") or "start").lower()
+                    sw_d = str(op.get("swing_dir") or "in_pos")
+                    hx_d = (px2 if hs_d == "end" else px1)
+                    hy_d = (py2 if hs_d == "end" else py1)
+                    t_dx, t_dy = (-ux, -uy) if hs_d == "end" else (ux, uy)
+                    s_eff = sw_d if hs_d != "end" else ("in_neg" if sw_d == "in_pos" else "in_pos")
+                    n_dx, n_dy = (-t_dy, t_dx) if s_eff == "in_pos" else (t_dy, -t_dx)
+                    ang_open = math.radians(38.0)
+                    dx_l = t_dx * math.cos(ang_open) + n_dx * math.sin(ang_open)
+                    dy_l = t_dy * math.cos(ang_open) + n_dy * math.sin(ang_open)
+                    leaf_len = max(0.45, ow - 0.08)
+                    oh_leaf = max(1.85, (oz1 - oz0) - 0.04)
+                    ja_x, ja_y = hx_d + t_dx * 0.04, hy_d + t_dy * 0.04
+                    lcx, lcy = ja_x + dx_l * (leaf_len * 0.5), ja_y + dy_l * (leaf_len * 0.5)
+                    leaf_yaw = math.atan2(dy_l, dx_l)
+                    import bmesh as _bm_dl
+                    bm_dl = _bm_dl.new()
+                    bm_dl.loops.layers.uv.new("UVMap")
+                    _bm_dl.ops.create_cube(bm_dl, size=1.0, calc_uvs=True)
+                    _bm_dl.ops.scale(bm_dl, vec=(leaf_len, 0.042, oh_leaf), verts=bm_dl.verts)
+                    _new_mesh_object(f"IntDoorLeaf_{op['id']}", bm_dl, mats["oak_timber"], target_col, location=(lcx, lcy, oz0 + oh_leaf * 0.5), rotation=(0.0, 0.0, leaf_yaw))
+                    hcx = ja_x + dx_l * max(0.25, leaf_len - 0.09)
+                    hcy = ja_y + dy_l * max(0.25, leaf_len - 0.09)
+                    bm_dh = _bm_dl.new()
+                    bm_dh.loops.layers.uv.new("UVMap")
+                    _bm_dl.ops.create_cube(bm_dh, size=1.0, calc_uvs=True)
+                    _bm_dl.ops.scale(bm_dh, vec=(0.11, 0.095, 0.032), verts=bm_dh.verts)
+                    _new_mesh_object(f"IntDoorHandle_{op['id']}", bm_dh, mats["stainless"], target_col, location=(hcx, hcy, oz0 + 1.015), rotation=(0.0, 0.0, leaf_yaw))
+                else:
+                    add_box(f"{op['id']}_glass", (gx0, gy0 - 0.006, oz0 + 0.04), (gx1, gy1 + 0.006, oz1 - 0.05), g_mat, target_col)
                 if op.get("sheer_curtain") and abs(y2 - y1) < 0.05:
                     n_sl = int(op.get("side_louvers") or 0)
                     cur_span = max(0.8, (gx1 - gx0) - (0.11 * n_sl if n_sl > 0 else 0.0))
@@ -1517,6 +1580,23 @@ def build_scene_from_spec(spec: dict):
                 add_box("FAC_Crown_Asym", (0.0, front_sb_m - 0.06, z_roof_m + 0.16), (W * 0.52, front_sb_m + 0.28, z_top_max), mats["stucco_cream"], col_main)
         elif roof_style == "flat_parapet":
             add_box("FAC_Crown_Full", (0.0, front_sb_m - 0.06, z_roof_m + 0.12), (W, front_sb_m + 0.28, z_top_max), mats["stucco_cream"], col_main)
+        elif roof_style in ("pitched_tile", "hip_japanese", "gable_thai") and not any(fe.get("kind") == "pitched_roof" for fe in (spec.get("facade_elements") or [])):
+            bpoly = (spec.get("site") or {}).get("buildable_polygon_mm") or []
+            if len(bpoly) >= 3:
+                bx0_r = min(float(p[0]) for p in bpoly) / 1000.0
+                bx1_r = max(float(p[0]) for p in bpoly) / 1000.0
+                by0_r = min(float(p[1]) for p in bpoly) / 1000.0
+                by1_r = max(float(p[1]) for p in bpoly) / 1000.0
+            else:
+                bx0_r, bx1_r = 0.0, W
+                by0_r, by1_r = front_sb_m, max(front_sb_m + 2.0, D - rear_sb)
+            slope_k = 0.28 if "thai" in roof_style else 0.22
+            ridge_h = min(2.8, max(1.3, (bx1_r - bx0_r) * slope_k))
+            _add_pitched_roof("ROOF_AUTO_PITCHED", bx0_r - 0.45, by0_r - 0.45, bx1_r + 0.45, by1_r + 0.45, z_roof_m, z_roof_m + ridge_h, mats["roof_tile"], col_main)
+            add_box("ROOF_AUTO_FASCIA_F", (bx0_r - 0.47, by0_r - 0.47, z_roof_m - 0.14), (bx1_r + 0.47, by0_r - 0.35, z_roof_m + 0.04), mats["alu_charcoal"], col_main)
+            add_box("ROOF_AUTO_FASCIA_B", (bx0_r - 0.47, by1_r + 0.35, z_roof_m - 0.14), (bx1_r + 0.47, by1_r + 0.47, z_roof_m + 0.04), mats["alu_charcoal"], col_main)
+            add_box("ROOF_AUTO_FASCIA_L", (bx0_r - 0.47, by0_r - 0.47, z_roof_m - 0.14), (bx0_r - 0.35, by1_r + 0.47, z_roof_m + 0.04), mats["alu_charcoal"], col_main)
+            add_box("ROOF_AUTO_FASCIA_R", (bx1_r + 0.35, by0_r - 0.47, z_roof_m - 0.14), (bx1_r + 0.47, by1_r + 0.47, z_roof_m + 0.04), mats["alu_charcoal"], col_main)
 
     # Render every declarative `facade_elements` item from `spec`
     for fe in spec.get("facade_elements") or []:

@@ -153,6 +153,34 @@ class TestPipelineQaLoop(unittest.TestCase):
             self.assertTrue(vis_after.get("vlm_used"))
             self.assertEqual(vis_after.get("vlm_score_100"), 98.5)
 
+    def test_stage06_activates_interior_studio_and_invalidates_render_hash(self):
+        from ai_architect_backend.arch import aa_steps
+        from ai_architect_backend.arch.dossier.render_bridge import spec_render_hash
+
+        with tempfile.TemporaryDirectory() as tmp:
+            pdir, spec_before = self._seed_project(
+                tmp,
+                {"id": "p_s06", "name": "Test S06", "width_m": 5.0, "depth_m": 15.5, "floors": 2, "roof_type": "flat", "bedrooms": 3},
+            )
+            h_before = spec_render_hash(spec_before)
+            logs: list[str] = []
+            res = aa_steps._step_06_interior_studio(pdir, "rev1", {}, logs.append)
+            self.assertTrue((res.get("interior_studio") or {}).get("enabled"))
+            self.assertTrue(res.get("a7_ok"))
+            self.assertGreater((res.get("interior_studio") or {}).get("millwork_and_decor_count", 0), 0)
+
+            spec_after, _ = E.load_spec(pdir, "rev1")
+            h_after = spec_render_hash(spec_after)
+            self.assertNotEqual(h_before, h_after)
+            # WC 3-fixture parity must remain intact (toilet + basin + shower per WC)
+            wc_ids = {sp["id"] for sp in spec_after["spaces"] if str(sp.get("kind") or "").lower() == "wc"}
+            self.assertGreaterEqual(len(wc_ids), 1)
+            for wid in wc_ids:
+                skus = {str(fx.get("sku") or "").upper() for fx in spec_after["fixtures"] if fx.get("space_id") == wid}
+                self.assertTrue(any("TOILET" in s for s in skus), f"Missing toilet in {wid}: {skus}")
+                self.assertTrue(any("BASIN" in s for s in skus), f"Missing basin in {wid}: {skus}")
+                self.assertTrue(any("SHOWER" in s for s in skus), f"Missing shower in {wid}: {skus}")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -330,34 +330,120 @@ def _stair_prisms(st: dict[str, Any], max_h: float) -> list[_Prism]:
     return out
 
 
-def _fixture_prism(fx: dict[str, Any], cat_items: dict[str, Any], elev_mm: float, max_h: float) -> _Prism | None:
+def _local_box(cx: float, cy: float, z0: float, lx: float, ly: float, sx: float, sy: float, dz: float, rot_deg: float, top_hex: str, side_hex: str, stroke_hex: str = "#475569", lw: float = 0.35, alpha: float = 1.0, cat: str = "fixture") -> _Prism:
+    rad = math.radians(rot_deg)
+    ca, sa = math.cos(rad), math.sin(rad)
+    wx = cx + lx * ca - ly * sa
+    wy = cy + lx * sa + ly * ca
+    rot_i = int(round(rot_deg)) % 360
+    dx, dy = (sy, sx) if rot_i in (90, 270) else (sx, sy)
+    return _Prism(wx - 0.5 * dx, wy - 0.5 * dy, z0, dx, dy, dz, top_hex, side_hex, stroke_hex, lw, alpha, cat)
+
+
+def _fixture_prisms(fx: dict[str, Any], cat_items: dict[str, Any], elev_mm: float, max_h: float) -> list[_Prism]:
     pos = fx.get("pos_mm")
     if not isinstance(pos, (list, tuple)) or len(pos) < 2:
-        return None
+        return []
     cx, cy = float(pos[0]), float(pos[1])
     raw_z = float(pos[2]) if len(pos) >= 3 else elev_mm
     local_z = max(0.0, raw_z - elev_mm) if raw_z >= elev_mm - 50.0 else 0.0
+    if local_z >= max_h - 140.0:
+        return []
 
-    cat_it = cat_items.get(str(fx.get("sku") or "")) or {}
+    sku = str(fx.get("sku") or "")
+    sku_u = sku.upper()
+    rot_deg = float(fx.get("rot_deg") or 0.0)
+    txt_fx = f"{sku} {fx.get('subtype', '')} {fx.get('label', '')}".lower()
+    if any(tok in txt_fx for tok in ("light", "chandelier", "pendant", "lamp", "đèn")):
+        return []
+
+    def _cap(h: float) -> float:
+        return max(40.0, min(max_h - local_z - 20.0, h))
+
+    # Compound vector furniture matching `interior_studio` + `blender_interior` SKUs
+    if "SOFA-LIVING" in sku_u:
+        return [
+            _local_box(cx, cy, local_z, 0.0, -150.0, 2680.0, 960.0, _cap(410.0), rot_deg, "#EFE7DA", "#DDD4C6"),
+            _local_box(cx, cy, local_z + 410.0, 0.0, -480.0, 2640.0, 240.0, _cap(790.0) - 410.0, rot_deg, "#DDD4C6", "#C8BFA8"),
+            _local_box(cx, cy, local_z, 920.0, 540.0, 880.0, 1280.0, _cap(410.0), rot_deg, "#EFE7DA", "#DDD4C6"),
+            _local_box(cx, cy, local_z, -160.0, 940.0, 920.0, 560.0, _cap(360.0), rot_deg, "#EAE3D6", "#C89664"),
+        ]
+    if "BED-DOUBLE" in sku_u:
+        return [
+            _local_box(cx, cy, local_z, 0.0, 50.0, 1940.0, 2120.0, _cap(280.0), rot_deg, "#C89664", "#8F6139"),
+            _local_box(cx, cy, local_z + 280.0, 0.0, 60.0, 1800.0, 2000.0, _cap(500.0) - 280.0, rot_deg, "#FAF8F5", "#E2E8F0"),
+            _local_box(cx, cy, local_z + 320.0, 0.0, 680.0, 1820.0, 640.0, _cap(525.0) - 320.0, rot_deg, "#647A5C", "#4E6347"),
+            _local_box(cx, cy, local_z, 0.0, -980.0, 2600.0, 100.0, _cap(1180.0), rot_deg, "#8F6139", "#7A5230"),
+            _local_box(cx, cy, local_z + 500.0, -450.0, -680.0, 640.0, 340.0, _cap(620.0) - 500.0, rot_deg, "#FFFFFF", "#E2E8F0"),
+            _local_box(cx, cy, local_z + 500.0, 450.0, -680.0, 640.0, 340.0, _cap(620.0) - 500.0, rot_deg, "#FFFFFF", "#E2E8F0"),
+        ]
+    if "TV-WALL-CONSOLE" in sku_u:
+        return [
+            _local_box(cx, cy, local_z + 180.0, 0.0, 0.0, 2600.0, 420.0, _cap(340.0), rot_deg, "#EAE3D6", "#C89664"),
+            _local_box(cx, cy, local_z + 900.0, 0.0, -140.0, 1680.0, 40.0, _cap(1750.0) - 900.0, rot_deg, "#1E293B", "#0F172A"),
+        ]
+    if "KIT-HOME-CABINET" in sku_u:
+        return [
+            _local_box(cx, cy, local_z, 0.0, 0.0, 2800.0, 620.0, _cap(860.0), rot_deg, "#EAE3D6", "#C89664"),
+            _local_box(cx, cy, local_z + 1480.0, 0.0, -120.0, 2800.0, 380.0, _cap(2250.0) - 1480.0, rot_deg, "#8F6139", "#A67346"),
+        ]
+    if "KIT-ISLAND" in sku_u:
+        return [
+            _local_box(cx, cy, local_z, 0.0, 0.0, 2240.0, 920.0, _cap(900.0), rot_deg, "#F8FAFC", "#C89664"),
+            _local_box(cx, cy, local_z, -650.0, 640.0, 380.0, 360.0, _cap(660.0), rot_deg, "#DDD4C6", "#8F6139"),
+            _local_box(cx, cy, local_z, 0.0, 640.0, 380.0, 360.0, _cap(660.0), rot_deg, "#DDD4C6", "#8F6139"),
+            _local_box(cx, cy, local_z, 650.0, 640.0, 380.0, 360.0, _cap(660.0), rot_deg, "#DDD4C6", "#8F6139"),
+        ]
+    if "DINING-TABLE" in sku_u:
+        tw = 2200.0 if "8SEAT" in sku_u else (1650.0 if "6SEAT" in sku_u else 1240.0)
+        td = 960.0 if "8SEAT" in sku_u else (860.0 if "6SEAT" in sku_u else 780.0)
+        out_d = [_local_box(cx, cy, local_z + 680.0, 0.0, 0.0, tw, td, _cap(750.0) - 680.0, rot_deg, "#C89664", "#8F6139")]
+        out_d.append(_local_box(cx, cy, local_z, -tw * 0.36, 0.0, 90.0, td * 0.65, _cap(680.0), rot_deg, "#8F6139", "#7A5230"))
+        out_d.append(_local_box(cx, cy, local_z, tw * 0.36, 0.0, 90.0, td * 0.65, _cap(680.0), rot_deg, "#8F6139", "#7A5230"))
+        n_side = 4 if "8SEAT" in sku_u else (3 if "6SEAT" in sku_u else 2)
+        for ci in range(n_side):
+            ox_c = -tw * 0.32 + ci * ((tw * 0.64) / max(1, n_side - 1)) if n_side > 1 else 0.0
+            for sy_s in (-(td * 0.5 + 160.0), td * 0.5 + 160.0):
+                out_d.append(_local_box(cx, cy, local_z, ox_c, sy_s, 380.0, 380.0, _cap(460.0), rot_deg, "#DDD4C6", "#8F6139"))
+        return out_d
+    if "SAN-TOILET" in sku_u:
+        return [
+            _local_box(cx, cy, local_z, 0.0, -100.0, 380.0, 480.0, _cap(420.0), rot_deg, "#FFFFFF", "#E2E8F0"),
+            _local_box(cx, cy, local_z, 0.0, 210.0, 380.0, 190.0, _cap(740.0), rot_deg, "#FFFFFF", "#CBD5E1"),
+        ]
+    if "SAN-BASIN" in sku_u:
+        return [
+            _local_box(cx, cy, local_z + 320.0, 0.0, 0.0, 680.0, 460.0, _cap(480.0), rot_deg, "#F8FAFC", "#C89664"),
+            _local_box(cx, cy, local_z + 800.0, 0.0, 10.0, 440.0, 340.0, _cap(920.0) - 800.0, rot_deg, "#FFFFFF", "#E2E8F0"),
+        ]
+    if "SHOWER" in sku_u:
+        return [
+            _local_box(cx, cy, local_z, 0.0, 440.0, 920.0, 60.0, 75.0, rot_deg, "#E2E8F0", "#CBD5E1"),
+            _local_box(cx, cy, local_z + 75.0, 0.0, 440.0, 920.0, 24.0, _cap(1950.0) - 75.0, rot_deg, "#BAE6FD", "#7DD3FC", "#0284C7", 0.35, 0.55, "glazing"),
+        ]
+
+    cat_it = cat_items.get(sku) or {}
     sz = fx.get("size_mm") or cat_it.get("size_mm") or [750.0, 650.0, 780.0]
     sx, sy, sz_h = float(sz[0]), float(sz[1]), float(sz[2]) if len(sz) >= 3 else 750.0
-    rot = int(round(float(fx.get("rot_deg") or 0.0))) % 360
+    rot = int(round(rot_deg)) % 360
     if rot in (90, 270):
         sx, sy = sy, sx
     sx = max(250.0, min(3600.0, sx))
     sy = max(250.0, min(3600.0, sy))
-    txt_fx = f"{fx.get('sku', '')} {fx.get('subtype', '')} {fx.get('label', '')}".lower()
-    if any(tok in txt_fx for tok in ("light", "chandelier", "pendant", "lamp", "đèn")):
-        return None
     if "bed" in txt_fx or "giường" in txt_fx:
         sz_h = min(sz_h, 480.0)
     elif "sofa" in txt_fx:
         sz_h = min(sz_h, 680.0)
     sz_h = max(180.0, min(max_h - local_z - 20.0, sz_h))
-    if local_z >= max_h - 140.0 or sz_h < 120.0:
-        return None
+    if sz_h < 120.0:
+        return []
     top_hex, side_hex = _fixture_style(fx)
-    return _Prism(cx - 0.5 * sx, cy - 0.5 * sy, local_z, sx, sy, sz_h, top_hex, side_hex, "#475569", 0.38, 1.0, "fixture")
+    return [_Prism(cx - 0.5 * sx, cy - 0.5 * sy, local_z, sx, sy, sz_h, top_hex, side_hex, "#475569", 0.38, 1.0, "fixture")]
+
+
+def _fixture_prism(fx: dict[str, Any], cat_items: dict[str, Any], elev_mm: float, max_h: float) -> _Prism | None:
+    res = _fixture_prisms(fx, cat_items, elev_mm, max_h)
+    return res[0] if res else None
 
 
 def _sort_prisms_back_to_front(
@@ -707,11 +793,16 @@ def draw_architectural_axonometric(
             for st_obj in all_stairs:
                 if str(st_obj.get("storey_id") or "") == sid:
                     stair_prisms.extend(_stair_prisms(st_obj, h_vis))
+            for ie in (spec.get("interior_elements") or []):
+                if not isinstance(ie, dict) or str(ie.get("storey_id") or "") != sid:
+                    continue
+                if ie.get("kind") == "area_rug" and len(ie.get("bbox_min_mm") or []) >= 2 and len(ie.get("bbox_max_mm") or []) >= 2:
+                    rx0, ry0 = float(ie["bbox_min_mm"][0]), float(ie["bbox_min_mm"][1])
+                    rx1, ry1 = float(ie["bbox_max_mm"][0]), float(ie["bbox_max_mm"][1])
+                    fx_prisms.append(_Prism(rx0, ry0, 4.0, max(200.0, rx1 - rx0), max(200.0, ry1 - ry0), 16.0, "#D6C9B5", "#B8A890", "#94A3B8", 0.25, 0.95, "rug"))
             for fx in all_fixtures:
                 if str(fx.get("storey_id") or "") == sid:
-                    fp = _fixture_prism(fx, cat_items, elev_real, h_vis)
-                    if fp is not None:
-                        fx_prisms.append(fp)
+                    fx_prisms.extend(_fixture_prisms(fx, cat_items, elev_real, h_vis))
 
         content_prisms = _sort_prisms_back_to_front(
             wall_prisms + stair_prisms + fx_prisms + roof_extras_prisms,
@@ -761,7 +852,7 @@ def draw_architectural_axonometric(
 
     u0, u1 = min(all_u), max(all_u)
     v0, v1 = min(all_v), max(all_v)
-    label_band_w = 132.0 if (is_exploded and len(storey_bundles) >= 1) else 0.0
+    label_band_w = 156.0 if (is_exploded and len(storey_bundles) >= 1) else 0.0
     pad_x = 24.0
     pad_y = 22.0
     avail_w = max(80.0, bw - label_band_w - 2.0 * pad_x)
@@ -826,6 +917,45 @@ def draw_architectural_axonometric(
         # 4. Sorted 3D walls, openings, stairs, fixtures & rooftop accents
         for p in sb["prisms"]:
             _draw_prism(c, p, zd, V, _screen)
+
+        # 4B. Sloped pitched roof (4-slope hip) when palette/facade_elements specifies pitched/hip/gable tile roof
+        if sb["is_roof"]:
+            pal = spec.get("palette") or {}
+            r_style = str(pal.get("roof_style") or "flat_parapet").lower()
+            has_pf = any(isinstance(fe, dict) and fe.get("kind") == "pitched_roof" for fe in (spec.get("facade_elements") or []))
+            if has_pf or r_style in ("pitched_tile", "hip_japanese", "gable_thai"):
+                roof_hex = str(pal.get("roof_hex") or "#9A3412")
+                ov = 420.0
+                rx0, rx1, ry0, ry1 = bx0 - ov, bx1 + ov, by0 - ov, by1 + ov
+                z_eave = zd + 80.0
+                ridge_h = min(2600.0, max(1250.0, (bx1 - bx0) * (0.28 if "thai" in r_style else 0.22)))
+                inset_y = min(1400.0, (ry1 - ry0) * 0.22)
+                cx_r = 0.5 * (rx0 + rx1)
+                p_fl = _screen(rx0, ry0, z_eave)
+                p_fr = _screen(rx1, ry0, z_eave)
+                p_br = _screen(rx1, ry1, z_eave)
+                p_bl = _screen(rx0, ry1, z_eave)
+                p_rf = _screen(cx_r, ry0 + inset_y, z_eave + ridge_h)
+                p_rb = _screen(cx_r, ry1 - inset_y, z_eave + ridge_h)
+                roof_faces = [
+                    ((p_fl, p_fr, p_rf), 1.00),
+                    ((p_fr, p_br, p_rb, p_rf), 0.86),
+                    ((p_br, p_bl, p_rb), 0.78),
+                    ((p_bl, p_fl, p_rf, p_rb), 0.94),
+                ]
+                c.saveState()
+                c.setStrokeColor(colors.HexColor("#451A03"))
+                c.setLineWidth(0.55)
+                c.setLineJoin(1)
+                for pts_f, fac in roof_faces:
+                    c.setFillColor(_shade_color(roof_hex, fac, 0.96))
+                    rf_path = c.beginPath()
+                    rf_path.moveTo(*pts_f[0])
+                    for pt_f in pts_f[1:]:
+                        rf_path.lineTo(*pt_f)
+                    rf_path.close()
+                    c.drawPath(rf_path, fill=1, stroke=1)
+                c.restoreState()
 
         # Rightmost corner anchor on this storey slab for callout leader
         corners_right = [_screen(cx, cy, zd + 80.0) for cx in (bx0, bx1) for cy in (by0, by1)]

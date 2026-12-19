@@ -23,7 +23,7 @@ from .dossier_standard import DISCIPLINE_SPECS
 from .master_assembler import _extract_sheet_code_and_title
 
 KEY_SHEET_KINDS_BY_DISC: dict[str, tuple[str, ...]] = {
-    "KT": ("AXON_VIEW", "PLAN_COLOR", "ARCH", "ISO", "ELEV", "SECTION"),
+    "KT": ("AXON_VIEW", "PLAN_COLOR", "INTERIOR_PERSP", "ARCH", "ISO", "ELEV", "SECTION"),
     "KC": ("FOUND_PLAN", "BEAM_DETAIL", "COL_PLAN", "BBS_PAGE", "FLOOR_FRAMING", "SUMMARY_DASHBOARD"),
     "MEP": ("E_RISER", "E_ELV_SCHEMATIC", "P_WC_DETAIL", "E_POWER_PLAN", "P_DRAIN_PLAN", "M_PLAN", "E_COVER"),
     "DT": ("DT_SUMMARY_DASHBOARD", "DT_DETAILED_BOQ", "DT_PRINCIPAL_MATERIALS", "DT_COVER_TOC"),
