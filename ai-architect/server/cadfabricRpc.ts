@@ -89,6 +89,7 @@ export interface RpcPoolStats {
   maxQueueSize: number;
   jobsTracked: number;
   fast: LaneStats;
+  interactive: LaneStats;
   heavy: LaneStats;
 }
 
@@ -135,33 +136,37 @@ interface LaneState {
   failed: number;
 }
 
-type WorkerKind = 'fast' | 'heavy';
+type WorkerKind = 'fast' | 'interactive' | 'heavy';
 
-const HEAVY_CMDS = new Set([
+const INTERACTIVE_CMDS = new Set([
   'create_project',
   'ui_upsert_project',
   'ui_run_stage',
   'floorplan_sync',
   'bim_params',
-  'run_step',
   'sync_all_stages',
-  'clash_check',
-  'clash_resolve',
+  'consult_2d_concept',
+  'import_dxf_floorplan',
+  'import_2d_drawing_to_bim',
+  'apply_project_pricebook',
   'interior_rerender_shot',
   'render_blueprint_archviz',
+]);
+
+const BATCH_GPU_CMDS = new Set([
+  'run_step',
+  'clash_check',
+  'clash_resolve',
   'package_zip',
   'gauntlet_run_full_pipeline',
   'gauntlet_run_photoreal_pass',
   'gauntlet_build_blueprint_4panel',
   'audit_references',
-  'consult_2d_concept',
   'audit_construction_readiness',
   'autofix_handover_blockers',
   'sovereign_targeted_refine',
   'export_showcase_video',
   'export_3d_turntable_video',
-  'apply_project_pricebook',
-  'import_dxf_floorplan',
   'dossier_build_all',
   'dossier_run_parallel_agents',
   'dossier_grade_quality',
@@ -169,6 +174,11 @@ const HEAVY_CMDS = new Set([
   'dossier_targeted_refine',
   'dossier_visual_audit',
   'run_pipeline_qa_loop',
+]);
+
+const HEAVY_CMDS = new Set([
+  ...INTERACTIVE_CMDS,
+  ...BATCH_GPU_CMDS,
 ]);
 
 function clampInt(raw: string | undefined, fallback: number, min: number, max: number): number {
@@ -186,6 +196,7 @@ class CadFabricRpcClient {
   private timingLogPath: string;
   private httpCounts: Record<WorkerKind, { busy: number; completed: number; failed: number }> = {
     fast: { busy: 0, completed: 0, failed: 0 },
+    interactive: { busy: 0, completed: 0, failed: 0 },
     heavy: { busy: 0, completed: 0, failed: 0 },
   };
 
@@ -196,6 +207,14 @@ class CadFabricRpcClient {
     this.lanes = {
       fast: {
         poolSize: clampInt(process.env.AI_ARCHITECT_FAST_WORKERS, 2, 1, 8),
+        slots: [],
+        queue: [],
+        workerSeq: 0,
+        completed: 0,
+        failed: 0,
+      },
+      interactive: {
+        poolSize: clampInt(process.env.AI_ARCHITECT_INTERACTIVE_WORKERS, 2, 1, 8),
         slots: [],
         queue: [],
         workerSeq: 0,
@@ -659,7 +678,7 @@ class CadFabricRpcClient {
   }
 
   shutdown() {
-    (['fast', 'heavy'] as WorkerKind[]).forEach((kind) => {
+    (['fast', 'interactive', 'heavy'] as WorkerKind[]).forEach((kind) => {
       const lane = this.lanes[kind];
       while (lane.queue.length > 0) {
         const q = lane.queue.shift()!;
@@ -692,7 +711,11 @@ class CadFabricRpcClient {
       onProgress,
     }: { timeoutMs?: number; queueTimeoutMs?: number; onProgress?: (ev: RpcProgressEvent) => void } = {}
   ): Promise<any> {
-    const kind: WorkerKind = HEAVY_CMDS.has(cmd) ? 'heavy' : 'fast';
+    const kind: WorkerKind = INTERACTIVE_CMDS.has(cmd)
+      ? 'interactive'
+      : BATCH_GPU_CMDS.has(cmd) || HEAVY_CMDS.has(cmd)
+      ? 'heavy'
+      : 'fast';
 
     if (this.getHttpBackendConfig()) {
       return this.callViaHttp(kind, cmd, args, timeoutMs, onProgress);
@@ -774,6 +797,14 @@ class CadFabricRpcClient {
           completed: this.httpCounts.fast.completed,
           failed: this.httpCounts.fast.failed,
         },
+        interactive: {
+          poolSize: this.lanes.interactive.poolSize,
+          activeWorkers: this.httpCounts.interactive.busy > 0 ? 1 : 0,
+          busyWorkers: this.httpCounts.interactive.busy,
+          queued: 0,
+          completed: this.httpCounts.interactive.completed,
+          failed: this.httpCounts.interactive.failed,
+        },
         heavy: {
           poolSize: this.lanes.heavy.poolSize,
           activeWorkers: this.httpCounts.heavy.busy > 0 ? 1 : 0,
@@ -804,6 +835,7 @@ class CadFabricRpcClient {
       maxQueueSize: this.maxQueueSize,
       jobsTracked: this.jobs.size,
       fast: snapLane('fast'),
+      interactive: snapLane('interactive'),
       heavy: snapLane('heavy'),
     };
   }

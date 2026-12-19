@@ -161,6 +161,8 @@ class ArchitectStore {
         isBuilding3D: false,
         buildStepIndex: 0,
         buildPercent: 100,
+        previewOverlay: null,
+        lastEditFeedback: null,
         partMaterials: {
           walls: { materialId: 'paint-pearl', colorHex: '#F2EEE7', roughness: 0.78, metalness: 0.02, textureScale: 2 },
           facade: { materialId: 'wood-oak', colorHex: '#C59A6C', roughness: 0.54, metalness: 0.04, textureScale: 2.2 },
@@ -1143,6 +1145,7 @@ class ArchitectStore {
     return {
       projectCode: s.projectCode,
       projectTitle: s.projectTitle,
+      sourceStage: Number(s.currentStage) || 2,
       houseTypeId: req.houseTypeId || s.selectedTemplateId || 'nha-pho',
       requirements: { ...req },
       exterior: {
@@ -2276,8 +2279,43 @@ class ArchitectStore {
     return tpl;
   }
 
+  setStudioPreviewOverlay(overlay) {
+    this.setState(
+      {
+        studio: {
+          ...this.state.studio,
+          previewOverlay: overlay || null,
+        },
+      },
+      { skipPersist: true }
+    );
+  }
+
+  setLastEditFeedback(feedback) {
+    this.setState(
+      {
+        studio: {
+          ...this.state.studio,
+          lastEditFeedback: feedback || null,
+        },
+      },
+      { skipPersist: true }
+    );
+  }
+
   syncCadFabricMutation(bundle, { activateGlb = false, clearStale = false } = {}) {
     if (!bundle || !bundle.project) return;
+    if (this.state.studio?.previewOverlay) {
+      this.setState(
+        {
+          studio: {
+            ...this.state.studio,
+            previewOverlay: null,
+          },
+        },
+        { skipPersist: true }
+      );
+    }
     const hasSovereignGlb = Boolean(
       bundle?.assets?.gauntlet?.sovereignGlbUrl ||
       String(bundle?.assets?.glbUrl || '').includes('sovereign_scene.glb')

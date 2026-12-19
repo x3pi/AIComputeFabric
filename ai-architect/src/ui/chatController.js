@@ -1137,28 +1137,38 @@ export function initChatController(els, showcaseController, onStartDesign) {
           .then((res) => {
             if (res?.requiresConfirm && res?.txUid) {
               const replyText = res?.replyVi || 'Đề xuất thay đổi trọng yếu (chưa ghi vào mô hình).';
+              if (res?.previewBlueprint3d) {
+                architectStore.setStudioPreviewOverlay({
+                  txUid: res.txUid,
+                  summaryText: (res.diffSummary || []).join(' · ') || 'Xem thử thay đổi 3D',
+                  deltaCostVnd: Number(res.metrics?.deltaCostVnd || 0),
+                  deltaCostPct: Number(res.metrics?.deltaCostPct || 0),
+                  blueprint3d: res.previewBlueprint3d,
+                  partMaterials: res.previewPartMaterials || null,
+                });
+              }
               const actionButtons = [
                 {
                   id: res.txUid,
-                  label: 'Xác nhận Áp dụng (Apply → IFC4)',
+                  label: '✓ Giữ thay đổi (Áp dụng)',
                   actionType: 'cf-tx-apply',
                   highlight: true,
                 },
                 {
                   id: res.txUid,
-                  label: 'Hủy Preview',
+                  label: '✕ Hủy xem thử',
                   actionType: 'cf-tx-cancel',
                 },
               ];
               if (pendingMsg?.id) {
                 architectStore.updateMessage(pendingMsg.id, {
                   text: replyText,
-                  badge: 'AI Architect · Preview',
+                  badge: 'AI Architect · Live 3D Preview',
                   actionButtons,
                 });
               } else {
                 architectStore.addAssistantMessage(replyText, {
-                  badge: 'AI Architect · Preview',
+                  badge: 'AI Architect · Live 3D Preview',
                   actionButtons,
                 });
               }
@@ -1171,6 +1181,15 @@ export function initChatController(els, showcaseController, onStartDesign) {
                 (res?.appliedOps?.length || 0) > 0 ||
                 Boolean(res?.applied) ||
                 Boolean(res?.createdRevision));
+            if (hasMutation) {
+              architectStore.setStudioPreviewOverlay(null);
+              architectStore.setLastEditFeedback({
+                txUid: res?.txUid || null,
+                summaryText: (res?.diffSummary || []).slice(0, 2).join(' · ') || 'Đã cập nhật mô hình 3D',
+                deltaCostVnd: Number(res?.metrics?.deltaCostVnd || 0),
+                createdAt: Date.now(),
+              });
+            }
             if (res?.bundle && hasMutation) {
               architectStore.syncCadFabricMutation(res.bundle);
             }

@@ -103,7 +103,9 @@ export function registerAiArchitectRoutes(app: Express): void {
       const rev = result.rev || 'rev1';
       const bundle = buildCadFabricPresentationBundle(result.projectId, rev);
       let sovereignJob: any = null;
-      if (payload?.autoSovereign !== false) {
+      const wantsAutoSovereign =
+        payload?.autoSovereign === true || process.env.AI_ARCHITECT_AUTO_SOVEREIGN === '1';
+      if (wantsAutoSovereign) {
         const projDir = resolveProjectDir(result.projectId);
         if (projDir) {
           sovereignJob = cadfabricRpc.startAsyncJob(

@@ -1612,7 +1612,7 @@ export function registerCadFabricV2Routes(app: Express): void {
       const result = await cadfabricRpc.call('history_undo', {
         project_dir: projectDir,
         rev,
-        rebuildIfc: req.body?.rebuildIfc !== false,
+        rebuildIfc: req.body?.rebuildIfc === true,
       });
       const bundle = result?.ok ? buildCadFabricPresentationBundle(projectId, rev) : null;
       res.json({ ...result, rev, ...(bundle ? { bundle } : {}) });
@@ -1636,7 +1636,7 @@ export function registerCadFabricV2Routes(app: Express): void {
       const result = await cadfabricRpc.call('history_redo', {
         project_dir: projectDir,
         rev,
-        rebuildIfc: req.body?.rebuildIfc !== false,
+        rebuildIfc: req.body?.rebuildIfc === true,
       });
       const bundle = result?.ok ? buildCadFabricPresentationBundle(projectId, rev) : null;
       res.json({ ...result, rev, ...(bundle ? { bundle } : {}) });
@@ -1662,7 +1662,7 @@ export function registerCadFabricV2Routes(app: Express): void {
         project_dir: projectDir,
         rev,
         txUid,
-        rebuildIfc: req.body?.rebuildIfc !== false,
+        rebuildIfc: req.body?.rebuildIfc === true,
       });
       const bundle = result?.ok ? buildCadFabricPresentationBundle(projectId, rev) : null;
       res.json({ ...result, rev, ...(bundle ? { bundle } : {}) });
@@ -1833,8 +1833,8 @@ export function registerCadFabricV2Routes(app: Express): void {
         project_dir: projectDir,
         rev,
         txUid,
-        rebuildIfc: req.body?.rebuildIfc !== false,
-        rebuildDrawings: req.body?.rebuildDrawings !== false,
+        rebuildIfc: req.body?.rebuildIfc === true,
+        rebuildDrawings: req.body?.rebuildDrawings === true,
       });
       const activeRev = String(result?.rev || rev);
       const bundle = result?.ok ? buildCadFabricPresentationBundle(projectId, activeRev) : null;

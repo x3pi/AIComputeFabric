@@ -339,3 +339,26 @@ test('silent conflict auto-resolution: feasibility prompts suppressed, Stage 08 
   assert.ok(!html08Unresolved.includes('data-s8-resolve-clash'), 'must not require manual resolve button');
   assert.ok(!html08Unresolved.includes('Beam hit'), 'must not expose raw clash error list to user');
 });
+
+test('3-lane RPC pool, opt-in autoSovereign, live 3D preview overlay & fast delta apply invariants', async () => {
+  const { readFileSync } = await import('node:fs');
+  const rpcSrc = readFileSync(new URL('../server/cadfabricRpc.ts', import.meta.url), 'utf8');
+  const authSrc = readFileSync(new URL('../server/authMiddleware.ts', import.meta.url), 'utf8');
+  const aiRoutesSrc = readFileSync(new URL('../server/routes/aiArchitectRoutes.ts', import.meta.url), 'utf8');
+  const storeSrc = readFileSync(new URL('../src/state/store.js', import.meta.url), 'utf8');
+  const engineSrc = readFileSync(new URL('../src/studio/house3DEngine.js', import.meta.url), 'utf8');
+  const wsSrc = readFileSync(new URL('../src/ui/workspaceController.js', import.meta.url), 'utf8');
+
+  assert.ok(rpcSrc.includes("type WorkerKind = 'fast' | 'interactive' | 'heavy'"));
+  assert.ok(rpcSrc.includes('const INTERACTIVE_CMDS = new Set'));
+  assert.ok(rpcSrc.includes('const BATCH_GPU_CMDS = new Set'));
+  assert.ok(authSrc.includes('meta?.payload?.autoSovereign === true'));
+  assert.ok(aiRoutesSrc.includes('payload?.autoSovereign === true'));
+  assert.ok(storeSrc.includes('setStudioPreviewOverlay(overlay)'));
+  assert.ok(storeSrc.includes('setLastEditFeedback(feedback)'));
+  assert.ok(storeSrc.includes('sourceStage: Number(s.currentStage) || 2'));
+  assert.ok(engineSrc.includes('state.studio?.previewOverlay?.blueprint3d'));
+  assert.ok(wsSrc.includes('studio-preview-hud-bar'));
+  assert.ok(wsSrc.includes('studio-edit-feedback-pill'));
+  assert.ok(wsSrc.includes('rebuildIfc: cur.currentStage === 5'));
+});

@@ -829,9 +829,10 @@ export class House3DEngine {
 
     const tpl = state.selectedDesignTemplate;
     const tplArch = tpl?.architecture || null;
-    const bp3d = state.cadfabric?.bundle?.cadModel?.blueprint3d || null;
+    const previewOv = state.studio?.previewOverlay || null;
+    const bp3d = previewOv?.blueprint3d || state.cadfabric?.bundle?.cadModel?.blueprint3d || null;
     const bpSig = bp3d
-      ? `bp:${bp3d.archetypeId || ''}:${bp3d.roofSig || ''}:${bp3d.elements?.length || 0}`
+      ? `bp:${previewOv?.txUid || 'live'}:${bp3d.archetypeId || ''}:${bp3d.roofSig || ''}:${bp3d.elements?.length || 0}`
       : 'nobp';
     const treesSig = Array.isArray(ext.trees)
       ? ext.trees.map((t) => `${t.x},${t.z},${t.scale}`).join(';')
@@ -1420,7 +1421,7 @@ export class House3DEngine {
     this.edgePaths = [];
     this.clickableMeshes = [];
 
-    const bp3d = state.cadfabric?.bundle?.cadModel?.blueprint3d || null;
+    const bp3d = state.studio?.previewOverlay?.blueprint3d || state.cadfabric?.bundle?.cadModel?.blueprint3d || null;
     if (bp3d && Array.isArray(bp3d.elements) && bp3d.elements.length > 0) {
       this._buildFromBackendBlueprint(bp3d, state);
       return;
@@ -4074,7 +4075,10 @@ export class House3DEngine {
   }
 
   _applyMaterials(state) {
-    const partMaterials = state.studio?.partMaterials || {};
+    const previewPartMats = state.studio?.previewOverlay?.partMaterials || null;
+    const partMaterials = previewPartMats
+      ? { ...(state.studio?.partMaterials || {}), ...previewPartMats }
+      : (state.studio?.partMaterials || {});
     const modifiedParts = state.studio?.modifiedParts || {};
     const boqTargets = this._getActiveBoqTargets(state);
     const coordStage = state.currentStage === 7 || state.currentStage === 8;
@@ -4088,7 +4092,7 @@ export class House3DEngine {
       if (partId.startsWith('struct:') || partId.startsWith('mep:')) return;
       const cfg = partMaterials[partId];
       const matDef = cfg ? findMaterialDef(cfg.materialId) : null;
-      const userModifiedThis = Boolean(modifiedParts[partId]);
+      const userModifiedThis = Boolean(modifiedParts[partId] || previewPartMats?.[partId]);
 
       meshes.forEach((mesh) => {
         const mat = mesh.material;
@@ -4329,8 +4333,10 @@ export class House3DEngine {
     const boqNeedsMep = isBoq && boqTargets.needsMep;
     const boqNeedsInterior = isBoq && boqTargets.needsInteriorXray;
 
+    const hasPreviewOverlay = Boolean(state.studio?.previewOverlay?.blueprint3d);
     const showRealGlb = Boolean(
-      state.cadfabric?.preferGlb &&
+      !hasPreviewOverlay &&
+        state.cadfabric?.preferGlb &&
         this.activeGlbUrl &&
         this.glbLoadedReady &&
         [2, 3, 5, 7, 8, 9].includes(stage)

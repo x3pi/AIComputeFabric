@@ -296,7 +296,9 @@ export function ensureAutoSovereignForBuildJob(job: any) {
   if (pid && meta?.ownerKey) {
     ensureCadFabricProjectOwnerRecord(meta.ownerKey, pid, meta.payload || {}, rev);
   }
-  if (!pid || meta?.payload?.autoSovereign === false) {
+  const wantsAutoSovereign =
+    meta?.payload?.autoSovereign === true || process.env.AI_ARCHITECT_AUTO_SOVEREIGN === '1';
+  if (!pid || !wantsAutoSovereign) {
     return null;
   }
   const projDir = resolveProjectDir(pid);
